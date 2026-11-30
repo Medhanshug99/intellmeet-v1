@@ -1,6 +1,8 @@
 const { OpenAI } = require('openai');
 const { AppError } = require('../middlewares/error.middleware');
 
+const GROQ_MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
+
 let _openai = null;
 const getOpenAI = () => {
   if (!_openai) {
@@ -52,18 +54,30 @@ ${transcript}
 """`;
 
       const response = await getOpenAI().chat.completions.create({
-        model: 'llama3-70b-8192',
+        model: GROQ_MODEL,
         messages: [{ role: 'user', content: prompt }],
         temperature: 0.1,
-        max_tokens: 4096
+        reasoning_effort: 'low',
+        max_tokens: 8192
       });
 
       const resultText = response.choices[0].message.content;
-      const jsonStart = resultText.indexOf('{');
-      const jsonEnd = resultText.lastIndexOf('}') + 1;
-      const cleanJson = resultText.substring(jsonStart, jsonEnd);
+      const cleaned = (resultText || '').replace(/```(?:json)?/gi, '').replace(/```/g, '').trim();
+      const jsonStart = cleaned.indexOf('{');
+      const jsonEnd = cleaned.lastIndexOf('}');
+      if (jsonStart === -1 || jsonEnd === -1 || jsonEnd < jsonStart) {
+        console.error(`[AI Service Error] JSON structure not found (raw output length: ${resultText ? resultText.length : 0})`);
+        throw new Error(`Invalid AI response format: JSON object not found (raw output length: ${resultText ? resultText.length : 0})`);
+      }
+      const cleanJson = cleaned.substring(jsonStart, jsonEnd + 1);
       
-      const resultJson = JSON.parse(cleanJson);
+      let resultJson;
+      try {
+        resultJson = JSON.parse(cleanJson);
+      } catch (parseErr) {
+        console.error(`[AI Service Error] JSON parse failure (raw output length: ${resultText ? resultText.length : 0}):`, parseErr.message);
+        throw new Error(`Failed to parse AI JSON response (raw output length: ${resultText ? resultText.length : 0})`);
+      }
 
       return {
         overview: resultJson.overview || 'No overview generated.',
@@ -76,7 +90,9 @@ ${transcript}
       };
     } catch (error) {
       attempt++;
-      console.error(`[AI Service Error] Attempt ${attempt} failed:`, error.message);
+      const errorStatus = error.status || error.statusCode || (error.response && error.response.status) || 'N/A';
+      const errorBody = error.error ? JSON.stringify(error.error) : (error.body ? JSON.stringify(error.body) : error.message);
+      console.error(`[AI Service Error] Attempt ${attempt} failed (Status ${errorStatus}):`, error.message, 'Body:', errorBody);
       if (attempt >= maxRetries) {
         return {
           overview: 'AI summary generation failed. Please add manual notes.',
@@ -113,18 +129,21 @@ ${context || 'No context available yet.'}
 Question: ${question}`;
 
     const response = await getOpenAI().chat.completions.create({
-      model: 'llama3-70b-8192',
+      model: GROQ_MODEL,
       messages: [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userPrompt }
       ],
       temperature: 0.4,
-      max_tokens: 1024
+      reasoning_effort: 'low',
+      max_tokens: 2048
     });
 
     return response.choices[0].message.content;
   } catch (error) {
-    console.error('[AI Bot Error]:', error.message);
+    const errorStatus = error.status || error.statusCode || (error.response && error.response.status) || 'N/A';
+    const errorBody = error.error ? JSON.stringify(error.error) : (error.body ? JSON.stringify(error.body) : error.message);
+    console.error(`[AI Bot Error] (Status ${errorStatus}):`, error.message, 'Body:', errorBody);
     return "Sorry, I'm having trouble processing that right now. Please try again.";
   }
 };

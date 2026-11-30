@@ -124,6 +124,8 @@ LIVEKIT_API_KEY=your_livekit_api_key
 LIVEKIT_API_SECRET=your_livekit_api_secret
 
 OPENAI_API_KEY=your_groq_api_key
+# Run client.models.list() with your own key to see which models you can use. Availability changes.
+GROQ_MODEL=openai/gpt-oss-120b
 
 RESEND_API_KEY=your_resend_api_key
 SMTP_USER=your_gmail_address
