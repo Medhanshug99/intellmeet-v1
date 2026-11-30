@@ -14,7 +14,7 @@ const PLAN_AMOUNTS = {
   pro_yearly: 9990 * 100,  
 };
 
-exports.createOrder = async (req, res) => {
+exports.createOrder = async (req, res, next) => {
   try {
     const { plan } = req.body;
     const amount = PLAN_AMOUNTS[plan];
@@ -43,7 +43,7 @@ exports.createOrder = async (req, res) => {
   }
 };
 
-exports.verifyPayment = async (req, res) => {
+exports.verifyPayment = async (req, res, next) => {
   try {
     const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
     const userId = req.user.id;
@@ -54,9 +54,16 @@ exports.verifyPayment = async (req, res) => {
       .update(body.toString())
       .digest('hex');
 
+    const expectedBuffer = Buffer.from(expectedSignature);
+    const signatureBuffer = Buffer.from(razorpay_signature || '');
+
+    if (expectedBuffer.length !== signatureBuffer.length) {
+      return next(new AppError('Invalid payment signature', 400));
+    }
+
     const isAuthentic = crypto.timingSafeEqual(
-      Buffer.from(expectedSignature),
-      Buffer.from(razorpay_signature)
+      expectedBuffer,
+      signatureBuffer
     );
 
     if (isAuthentic) {
