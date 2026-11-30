@@ -3,16 +3,35 @@ const bcrypt = require('bcrypt');
 const User = require('../models/User');
 const { AppError } = require('../middlewares/error.middleware');
 
+const DEV_FALLBACK_ACCESS_SECRET = 'dev_only_jwt_access_secret_do_not_use_in_prod';
+const DEV_FALLBACK_REFRESH_SECRET = 'dev_only_jwt_refresh_secret_do_not_use_in_prod';
+
+const getAccessSecret = () => {
+  if (process.env.JWT_ACCESS_SECRET) return process.env.JWT_ACCESS_SECRET;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('FATAL: JWT_ACCESS_SECRET is required in production.');
+  }
+  return DEV_FALLBACK_ACCESS_SECRET;
+};
+
+const getRefreshSecret = () => {
+  if (process.env.JWT_REFRESH_SECRET) return process.env.JWT_REFRESH_SECRET;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('FATAL: JWT_REFRESH_SECRET is required in production.');
+  }
+  return DEV_FALLBACK_REFRESH_SECRET;
+};
+
 const generateTokens = (userId) => {
   const accessToken = jwt.sign(
     { id: userId },
-    process.env.JWT_ACCESS_SECRET || 'fallback_secret',
+    getAccessSecret(),
     { expiresIn: '15m' }
   );
 
   const refreshToken = jwt.sign(
     { id: userId },
-    process.env.JWT_REFRESH_SECRET || 'fallback_refresh_secret',
+    getRefreshSecret(),
     { expiresIn: '7d' }
   );
 
@@ -91,7 +110,7 @@ const refreshAccessToken = async (refreshToken) => {
   }
 
   try {
-    const decoded = jwt.verify(refreshToken, process.env.JWT_REFRESH_SECRET || 'fallback_refresh_secret');
+    const decoded = jwt.verify(refreshToken, getRefreshSecret());
     const user = await User.findById(decoded.id);
 
     if (!user) {
@@ -111,4 +130,6 @@ module.exports = {
   checkUserExists,
   generateTokens,
   refreshAccessToken,
+  getAccessSecret,
+  getRefreshSecret,
 };

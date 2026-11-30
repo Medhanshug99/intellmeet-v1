@@ -1,4 +1,16 @@
 require('dotenv').config();
+
+if (process.env.NODE_ENV === 'production') {
+  if (!process.env.JWT_ACCESS_SECRET || !process.env.JWT_REFRESH_SECRET) {
+    console.error('FATAL CONFIG ERROR: Server refused to start. JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must be set in production mode.');
+    process.exit(1);
+  }
+} else {
+  if (!process.env.JWT_ACCESS_SECRET || !process.env.JWT_REFRESH_SECRET) {
+    console.warn('[SECURITY WARNING] Running with development-only fallback JWT secrets. Set JWT_ACCESS_SECRET and JWT_REFRESH_SECRET before deploying to production.');
+  }
+}
+
 const http = require('http');
 const app = require('./src/app');
 const { connectDB } = require('./src/config/db');

@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const { AppError } = require('./error.middleware');
 const User = require('../models/User');
+const { getAccessSecret } = require('../services/auth.service');
 
 const protect = async (req, res, next) => {
   try {
@@ -18,7 +19,7 @@ const protect = async (req, res, next) => {
     }
 
     try {
-      const decoded = jwt.verify(token, process.env.JWT_ACCESS_SECRET || 'fallback_secret');
+      const decoded = jwt.verify(token, getAccessSecret());
       
       const dbUser = await User.findById(decoded.id).select('-__v');
 
