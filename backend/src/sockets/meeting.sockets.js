@@ -6,14 +6,12 @@ module.exports = (io) => {
 
     socket.on('join-meeting', ({ meetingId, userId, name }) => {
       socket.join(meetingId);
+      socket.currentMeetingId = meetingId;
+      socket.currentUserId = userId;
+      socket.currentUserName = name;
       console.log(`User ${userId} (${name}) joined meeting ${meetingId}`);
 
-            socket.to(meetingId).emit('user-connected', { userId, socketId: socket.id, name });
-
-      socket.on('disconnect', () => {
-        console.log(`User ${userId} disconnected from meeting ${meetingId}`);
-        socket.to(meetingId).emit('user-disconnected', { userId, socketId: socket.id });
-      });
+      socket.to(meetingId).emit('user-connected', { userId, socketId: socket.id, name });
     });
 
     socket.on('host-joined', ({ meetingId }) => {
@@ -49,6 +47,14 @@ module.exports = (io) => {
     });
 
     socket.on('disconnect', () => {
+      if (socket.currentMeetingId && socket.currentUserId) {
+        console.log(`User ${socket.currentUserId} disconnected from meeting ${socket.currentMeetingId}`);
+        socket.to(socket.currentMeetingId).emit('user-disconnected', { 
+          userId: socket.currentUserId, 
+          socketId: socket.id 
+        });
+      }
+
       // Clean up waiting rooms on disconnect
       for (const meetingId in waitingRooms) {
         const initialLen = waitingRooms[meetingId].length;
