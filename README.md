@@ -112,22 +112,27 @@ Create a `.env` in the `backend/` directory with the following:
 
 ```env
 PORT=5005
+NODE_ENV=development
 MONGO_URI=your_mongodb_connection_string
 
 JWT_ACCESS_SECRET=any_long_random_string
 JWT_REFRESH_SECRET=another_long_random_string
-JWT_ACCESS_EXPIRATION=15m
-JWT_REFRESH_EXPIRATION=7d
+
+# Optional: if omitted, AI runs synchronously
+REDIS_URL=redis://localhost:6379
 
 LIVEKIT_URL=wss://your-project.livekit.cloud
 LIVEKIT_API_KEY=your_livekit_api_key
 LIVEKIT_API_SECRET=your_livekit_api_secret
 
 OPENAI_API_KEY=your_groq_api_key
+# Run client.models.list() with your own key to see which models you can use. Availability changes.
+GROQ_MODEL=openai/gpt-oss-120b
 
-RESEND_API_KEY=your_resend_api_key
-SMTP_USER=your_gmail_address
-SMTP_PASS=your_gmail_app_password
+GOOGLE_SCRIPT_URL=https://script.google.com/macros/s/your-script-id/exec
+
+RAZORPAY_KEY_ID=your_razorpay_key_id
+RAZORPAY_KEY_SECRET=your_razorpay_key_secret
 
 CORS_ORIGIN=http://localhost:3005
 ```

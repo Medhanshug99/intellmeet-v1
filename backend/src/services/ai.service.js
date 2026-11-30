@@ -1,6 +1,8 @@
 const { OpenAI } = require('openai');
 const { AppError } = require('../middlewares/error.middleware');
 
+const GROQ_MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
+
 let _openai = null;
 const getOpenAI = () => {
   if (!_openai) {
@@ -52,10 +54,11 @@ ${transcript}
 """`;
 
       const response = await getOpenAI().chat.completions.create({
-        model: 'llama3-70b-8192',
+        model: GROQ_MODEL,
         messages: [{ role: 'user', content: prompt }],
         temperature: 0.1,
-        max_tokens: 4096
+        reasoning_effort: 'low',
+        max_tokens: 8192
       });
 
       const resultText = response.choices[0].message.content;
@@ -113,13 +116,14 @@ ${context || 'No context available yet.'}
 Question: ${question}`;
 
     const response = await getOpenAI().chat.completions.create({
-      model: 'llama3-70b-8192',
+      model: GROQ_MODEL,
       messages: [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userPrompt }
       ],
       temperature: 0.4,
-      max_tokens: 1024
+      reasoning_effort: 'low',
+      max_tokens: 2048
     });
 
     return response.choices[0].message.content;
