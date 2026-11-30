@@ -59,18 +59,6 @@ module.exports = (io) => {
       }
     });
 
-    socket.on('webrtc-offer', ({ offer, to }) => {
-      socket.to(to).emit('webrtc-offer', { offer, from: socket.id });
-    });
-
-    socket.on('webrtc-answer', ({ answer, to }) => {
-      socket.to(to).emit('webrtc-answer', { answer, from: socket.id });
-    });
-
-    socket.on('webrtc-ice-candidate', ({ candidate, to }) => {
-      socket.to(to).emit('webrtc-ice-candidate', { candidate, from: socket.id });
-    });
-
     socket.on('send-message', ({ meetingId, message, senderName }) => {
       io.to(meetingId).emit('receive-message', { message, senderName, timestamp: new Date() });
     });
