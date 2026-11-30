@@ -8,17 +8,13 @@ const aiService = require('../services/ai.service');
 const redisUrl = process.env.REDIS_URL;
 
 if (!redisUrl) {
-  console.log('[SummaryWorker] REDIS_URL not set — background AI worker disabled. AI summaries will not be processed automatically.');
+  console.log('[SummaryWorker] REDIS_URL not set — background AI worker DISABLED.');
   module.exports = null;
 } else {
   const { Worker } = require('bullmq');
-  const Redis = require('ioredis');
+  const { getRedisConnection } = require('../config/redis');
 
-  const connection = new Redis(redisUrl, { maxRetriesPerRequest: null });
-
-  connection.on('error', (err) => {
-    console.error('[SummaryWorker] Redis connection error:', err.message);
-  });
+  const connection = getRedisConnection();
 
   const summaryWorker = new Worker('summaryQueue', async job => {
     const { meetingId, transcript, userId } = job.data;

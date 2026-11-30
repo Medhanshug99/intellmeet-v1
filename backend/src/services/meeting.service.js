@@ -166,10 +166,11 @@ const leaveMeeting = async (meetingId, userId) => {
 let summaryQueue = null;
 if (process.env.REDIS_URL) {
   const { Queue } = require('bullmq');
-  const Redis = require('ioredis');
-  const connection = new Redis(process.env.REDIS_URL, { maxRetriesPerRequest: null });
-  connection.on('error', (err) => console.error('[Queue] Redis error:', err.message));
-  summaryQueue = new Queue('summaryQueue', { connection });
+  const { getRedisConnection } = require('../config/redis');
+  const connection = getRedisConnection();
+  if (connection) {
+    summaryQueue = new Queue('summaryQueue', { connection });
+  }
 }
 
 const processMeetingAI = async (meetingId, transcript, userId) => {
