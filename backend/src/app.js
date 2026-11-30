@@ -3,6 +3,8 @@ const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
 const cookieParser = require('cookie-parser');
+const mongoose = require('mongoose');
+const { isRedisConnected, isRedisEnabled } = require('./config/redis');
 
 const { errorHandler } = require('./middlewares/error.middleware');
 
@@ -45,12 +47,32 @@ if (process.env.NODE_ENV === 'development') {
   app.use(morgan('dev'));
 }
 
-app.get('/health', (req, res) => {
-  res.status(200).json({ success: true, message: 'Server is healthy' });
-});
+const healthHandler = (req, res) => {
+  const isDbConnected = mongoose.connection.readyState === 1;
+  const dbStatus = isDbConnected ? 'connected' : 'disconnected';
+
+  const redisStatus = isRedisEnabled()
+    ? (isRedisConnected() ? 'connected' : 'disconnected')
+    : 'disabled';
+
+  const statusCode = isDbConnected ? 200 : 503;
+
+  return res.status(statusCode).json({
+    status: isDbConnected ? 'ok' : 'error',
+    timestamp: new Date().toISOString(),
+    services: {
+      database: dbStatus,
+      redis: redisStatus,
+    },
+  });
+};
+
+app.get('/health', healthHandler);
 
 const apiRouter = express.Router();
 app.use('/api/v1', apiRouter);
+
+apiRouter.get('/health', healthHandler);
 
 apiRouter.use('/auth', authRoutes);
 apiRouter.use('/users', userRoutes);
