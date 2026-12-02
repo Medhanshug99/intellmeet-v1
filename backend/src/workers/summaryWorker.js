@@ -84,7 +84,14 @@ if (!redisUrl) {
       );
       throw error;
     }
-  }, { connection });
+  }, {
+    connection,
+    concurrency: 1,
+    // Reduce Redis polling/command usage on Upstash free tier.
+    // Tradeoff: stalledInterval=60000ms means crashed/stalled jobs take up to ~60s to be detected and re-queued.
+    drainDelay: 30,
+    stalledInterval: 60000,
+  });
 
   summaryWorker.on('failed', (job, err) => {
     console.error(`[SummaryWorker] Job ${job.id} failed with error ${err.message}`);

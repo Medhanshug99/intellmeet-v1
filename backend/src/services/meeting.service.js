@@ -164,12 +164,22 @@ const leaveMeeting = async (meetingId, userId) => {
 };
 
 let summaryQueue = null;
+const SUMMARY_JOB_OPTIONS = {
+  attempts: 4,
+  backoff: { type: 'exponential', delay: 5000 },
+  removeOnComplete: { count: 100 },
+  removeOnFail: { count: 500 },
+};
+
 if (process.env.REDIS_URL) {
   const { Queue } = require('bullmq');
   const { getRedisConnection } = require('../config/redis');
   const connection = getRedisConnection();
   if (connection) {
-    summaryQueue = new Queue('summaryQueue', { connection });
+    summaryQueue = new Queue('summaryQueue', {
+      connection,
+      defaultJobOptions: SUMMARY_JOB_OPTIONS,
+    });
   }
 }
 
@@ -189,8 +199,7 @@ const processMeetingAI = async (meetingId, transcript, userId) => {
   }, { new: true });
 
   if (summaryQueue) {
-    
-    await summaryQueue.add('summarizeMeeting', { meetingId, transcript, userId });
+    await summaryQueue.add('summarizeMeeting', { meetingId, transcript, userId }, SUMMARY_JOB_OPTIONS);
     return { meeting: updatedMeeting, message: 'AI summary is processing in the background' };
   } else {
     
