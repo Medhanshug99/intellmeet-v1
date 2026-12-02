@@ -5,6 +5,7 @@ const AiSummary = require('../models/AiSummary');
 const Task = require('../models/Task');
 const { AppError } = require('../middlewares/error.middleware');
 const aiService = require('./ai.service');
+const { emitSummaryStatus } = require('../sockets/meeting.sockets');
 
 const isWorkspaceMember = (workspace, userId) => {
   const id = userId.toString();
@@ -211,6 +212,107 @@ if (process.env.REDIS_URL) {
   }
 }
 
+const NO_REDIS_MAX_ATTEMPTS = 3;
+
+async function runSummaryWithoutRedis(meeting, transcript) {
+  const meetingId = meeting._id;
+  const startMs = Date.now();
+
+  for (let attempt = 1; attempt <= NO_REDIS_MAX_ATTEMPTS; attempt += 1) {
+    try {
+      await AiSummary.findOneAndUpdate(
+        { meetingId },
+        {
+          meetingId,
+          status: 'PROCESSING',
+          attempts: attempt,
+          failureReason: null,
+        },
+        { upsert: true, new: true }
+      );
+
+      const aiResult = await aiService.processMeetingTranscript(transcript);
+      const processingMs = Date.now() - startMs;
+
+      await AiSummary.findOneAndUpdate(
+        { meetingId },
+        {
+          meetingId,
+          status: 'DRAFT',
+          failureReason: null,
+          attempts: attempt,
+          processingMs,
+          chunkCount: aiResult.chunkCount || 1,
+          model: aiResult.model || aiService.GROQ_MODEL,
+          overview: aiResult.overview,
+          keyDecisions: aiResult.keyDecisions,
+          blockers: aiResult.blockers,
+          openQuestions: aiResult.openQuestions,
+          followUps: aiResult.followUps,
+          sentiment: aiResult.sentiment,
+        },
+        { upsert: true, new: true }
+      );
+
+      for (const taskData of (aiResult.tasks || [])) {
+        await Task.create({
+          title: taskData.content || taskData.title,
+          meetingId: meeting._id,
+          workspaceId: meeting.workspaceId,
+          status: 'TODO',
+          source: 'AI',
+        });
+      }
+
+      emitSummaryStatus(meetingId, {
+        status: 'DRAFT',
+        chunkCount: aiResult.chunkCount || 1,
+        processingMs,
+        model: aiResult.model || aiService.GROQ_MODEL,
+      });
+      return { status: 'DRAFT', attempts: attempt, processingMs };
+    } catch (err) {
+      const classified = aiService.classifyError(err);
+      const isFinalAttempt = !classified.retryable || attempt >= NO_REDIS_MAX_ATTEMPTS;
+
+      if (isFinalAttempt) {
+        const failureReason = aiService.sanitizeFailureReason(err);
+        const processingMs = Date.now() - startMs;
+        console.error(
+          `[NoRedisAI] Meeting ${meetingId} failed permanently on attempt ${attempt}/${NO_REDIS_MAX_ATTEMPTS}: ${failureReason}`
+        );
+
+        await AiSummary.findOneAndUpdate(
+          { meetingId },
+          {
+            meetingId,
+            status: 'FAILED',
+            failureReason,
+            attempts: attempt,
+            processingMs,
+          },
+          { upsert: true, new: true }
+        );
+
+        emitSummaryStatus(meetingId, {
+          status: 'FAILED',
+          failureReason,
+          attempts: attempt,
+          processingMs,
+        });
+        return { status: 'FAILED', attempts: attempt, failureReason, processingMs };
+      }
+
+      const backoffMs = Math.pow(2, attempt - 1) * 1000;
+      const waitMs = classified.retryAfterMs != null ? Math.max(classified.retryAfterMs, 0) : backoffMs;
+      console.warn(
+        `[NoRedisAI] Attempt ${attempt}/${NO_REDIS_MAX_ATTEMPTS} failed (${classified.reason}); retrying in ${waitMs}ms...`
+      );
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
+  }
+}
+
 const processMeetingAI = async (meetingId, transcript, userId) => {
   const meeting = await Meeting.findById(meetingId);
   if (!meeting) {
@@ -226,43 +328,25 @@ const processMeetingAI = async (meetingId, transcript, userId) => {
     endedAt: new Date(),
   }, { new: true });
 
+  await AiSummary.findOneAndUpdate(
+    { meetingId },
+    { meetingId, status: 'PENDING', failureReason: null },
+    { upsert: true, new: true }
+  );
+
   if (summaryQueue) {
     await summaryQueue.add('summarizeMeeting', { meetingId, transcript, userId }, SUMMARY_JOB_OPTIONS);
     return { meeting: updatedMeeting, message: 'AI summary is processing in the background' };
-  } else {
-    
-    console.log('[processMeetingAI] Redis not available — running AI synchronously');
-    try {
-      const aiResult = await aiService.processMeetingTranscript(transcript);
-      await AiSummary.findOneAndUpdate(
-        { meetingId },
-        { 
-          meetingId, 
-          status: 'DRAFT', 
-          overview: aiResult.overview, 
-          keyDecisions: aiResult.keyDecisions, 
-          blockers: aiResult.blockers,
-          openQuestions: aiResult.openQuestions,
-          followUps: aiResult.followUps,
-          sentiment: aiResult.sentiment
-        },
-        { upsert: true, new: true }
-      );
-      for (const taskData of (aiResult.tasks || [])) {
-        await Task.create({
-          title: taskData.content || taskData.title,
-          meetingId: meeting._id,
-          workspaceId: meeting.workspaceId,
-          status: 'TODO',
-          source: 'AI',
-        });
-      }
-    } catch (err) {
-      console.error('[processMeetingAI] Synchronous AI processing failed:', err.message);
-      await AiSummary.findOneAndUpdate({ meetingId }, { status: 'FAILED' }, { upsert: true });
-    }
-    return { meeting: updatedMeeting, message: 'AI summary processed synchronously' };
   }
+
+  console.log('[processMeetingAI] Redis not available — running AI in detached background task');
+  setImmediate(() => {
+    runSummaryWithoutRedis(updatedMeeting, transcript).catch((err) => {
+      console.error('[NoRedisAI] Unexpected background error:', err.message);
+    });
+  });
+
+  return { meeting: updatedMeeting, message: 'AI summary is processing in the background (no-Redis mode)' };
 };
 
 const updateMeetingSummary = async (meetingId, summaryData, userId) => {
@@ -305,6 +389,7 @@ module.exports = {
   joinMeeting,
   leaveMeeting,
   processMeetingAI,
+  runSummaryWithoutRedis,
   updateMeetingSummary
 };
 
