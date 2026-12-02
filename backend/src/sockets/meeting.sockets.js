@@ -1,6 +1,8 @@
 const waitingRooms = {}; // { meetingId: [{ socketId, userId, name }, ...] }
+let _io = null;
 
-module.exports = (io) => {
+const registerMeetingSockets = (io) => {
+  _io = io;
   io.on('connection', (socket) => {
     console.log(`User connected to socket: ${socket.id}`);
 
@@ -92,3 +94,15 @@ module.exports = (io) => {
     });
   });
 };
+
+registerMeetingSockets.getIO = () => _io;
+registerMeetingSockets.emitSummaryStatus = (meetingId, payload) => {
+  if (_io && meetingId) {
+    _io.to(String(meetingId)).emit('summary-status', {
+      meetingId: String(meetingId),
+      ...payload,
+    });
+  }
+};
+
+module.exports = registerMeetingSockets;

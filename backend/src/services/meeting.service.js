@@ -66,7 +66,35 @@ const getMeetingById = async (meetingId, userId) => {
     throw new AppError('Workspace not found', 404);
   }
 
-  return meeting;
+  const aiSummary = await AiSummary.findOne({ meetingId }).select(
+    'status failureReason chunkCount attempts processingMs model overview keyDecisions blockers openQuestions followUps sentiment publishedAt updatedAt'
+  );
+
+  const meetingObj = meeting.toObject();
+  meetingObj.aiSummary = aiSummary ? aiSummary.toObject() : null;
+  return meetingObj;
+};
+
+const getMeetingSummary = async (meetingId) => {
+  const meeting = await Meeting.findById(meetingId).select('_id');
+  if (!meeting) {
+    throw new AppError('Meeting not found', 404);
+  }
+
+  const summary = await AiSummary.findOne({ meetingId }).select(
+    'meetingId status failureReason chunkCount attempts processingMs model overview keyDecisions blockers openQuestions followUps sentiment publishedAt updatedAt'
+  );
+
+  if (!summary) {
+    return {
+      meetingId,
+      status: 'PENDING',
+      failureReason: null,
+      chunkCount: null,
+    };
+  }
+
+  return summary;
 };
 
 const updateMeeting = async (meetingId, updateData, userId) => {
@@ -271,6 +299,7 @@ module.exports = {
   createMeeting,
   getMeetingsByWorkspace,
   getMeetingById,
+  getMeetingSummary,
   updateMeeting,
   deleteMeeting,
   joinMeeting,

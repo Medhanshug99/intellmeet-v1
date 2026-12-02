@@ -28,7 +28,9 @@ router.route('/:id')
 router.post('/:id/join', meetingController.joinMeeting);
 router.post('/:id/leave', meetingController.leaveMeeting);
 router.post('/:id/process-ai', meetingController.processMeetingAI);
-router.patch('/:id/summary', meetingController.updateSummary);
+router.route('/:id/summary')
+  .get(meetingController.getSummary)
+  .patch(meetingController.updateSummary);
 router.get('/:id/token', meetingController.generateToken);
 
 module.exports = router;

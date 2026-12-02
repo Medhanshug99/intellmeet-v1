@@ -523,6 +523,16 @@ Question: ${question}`;
   }
 };
 
+function sanitizeFailureReason(err) {
+  const raw = (err && (err.reason || err.classifiedReason || err.message)) || 'AI summary generation failed';
+  const redacted = String(raw)
+    .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, 'Bearer [REDACTED]')
+    .replace(/\b(gsk_|sk-|rzp_)[A-Za-z0-9_-]+/g, '[REDACTED]')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return redacted.slice(0, 200);
+}
+
 module.exports = {
   GROQ_MODEL,
   NonRetryableError,
@@ -530,6 +540,7 @@ module.exports = {
   parseRetryAfterMs,
   parseJsonFromResponse,
   repairJsonOnce,
+  sanitizeFailureReason,
   getOpenAI,
   processMeetingTranscript,
   askInMeetingBot,

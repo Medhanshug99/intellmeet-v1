@@ -82,6 +82,15 @@ const processMeetingAI = async (req, res, next) => {
   }
 };
 
+const getSummary = async (req, res, next) => {
+  try {
+    const summary = await meetingService.getMeetingSummary(req.params.id);
+    return sendSuccess(res, 200, 'Meeting summary retrieved successfully', summary);
+  } catch (error) {
+    next(error);
+  }
+};
+
 const updateSummary = async (req, res, next) => {
   try {
     const meeting = await meetingService.updateMeetingSummary(req.params.id, req.body, req.user.id);
@@ -135,6 +144,7 @@ module.exports = {
   joinMeeting,
   leaveMeeting,
   processMeetingAI,
+  getSummary,
   updateSummary,
   generateToken
 };

@@ -9,8 +9,28 @@ const aiSummarySchema = new mongoose.Schema({
   },
   status: {
     type: String,
-    enum: ['PROCESSING', 'DRAFT', 'PUBLISHED', 'FAILED'],
-    default: 'PROCESSING',
+    enum: ['PENDING', 'PROCESSING', 'DRAFT', 'PUBLISHED', 'FAILED'],
+    default: 'PENDING',
+  },
+  failureReason: {
+    type: String,
+    default: null,
+  },
+  attempts: {
+    type: Number,
+    default: 0,
+  },
+  processingMs: {
+    type: Number,
+    default: null,
+  },
+  chunkCount: {
+    type: Number,
+    default: null,
+  },
+  model: {
+    type: String,
+    default: null,
   },
   overview: String,
   keyDecisions: [String],
