@@ -1,7 +1,17 @@
 const { OpenAI } = require('openai');
 const { UnrecoverableError } = require('bullmq');
+const {
+  getChunkConfig,
+  estimateTokens,
+  chunkTranscript,
+  deduplicateTasks,
+  PerModelTokenBucketLimiter,
+} = require('./transcriptChunker');
 
 const GROQ_MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
+const SINGLE_PASS_MAX_TOKENS = 2500;
+const MAP_MAX_TOKENS = 1500;
+const REDUCE_MAX_TOKENS = 2500;
 
 class NonRetryableError extends UnrecoverableError {
   constructor(message, { statusCode = null, reason = null, isJsonParseError = false } = {}) {
@@ -149,6 +159,39 @@ const getOpenAI = () => {
   return _openai;
 };
 
+let _limiter = null;
+let _limiterBudget = null;
+function getRateLimiter() {
+  const { tpmBudget } = getChunkConfig();
+  if (!_limiter || _limiterBudget !== tpmBudget) {
+    _limiter = new PerModelTokenBucketLimiter({ tpmBudget });
+    _limiterBudget = tpmBudget;
+  }
+  return _limiter;
+}
+
+let _resolvedChunkModel = null;
+async function resolveChunkModel() {
+  if (_resolvedChunkModel) return _resolvedChunkModel;
+  const { chunkModel } = getChunkConfig();
+  try {
+    const modelsPage = await getOpenAI().models.list();
+    const ids = (modelsPage && Array.isArray(modelsPage.data))
+      ? modelsPage.data.map((m) => m.id)
+      : [];
+    if (ids.includes(chunkModel)) {
+      _resolvedChunkModel = chunkModel;
+    } else {
+      console.warn(`[AI Service] Chunk model "${chunkModel}" not found in models.list(); falling back to "${GROQ_MODEL}".`);
+      _resolvedChunkModel = GROQ_MODEL;
+    }
+  } catch (err) {
+    console.warn(`[AI Service] Could not verify chunk model "${chunkModel}" via models.list() (${err.message}); falling back to "${GROQ_MODEL}".`);
+    _resolvedChunkModel = GROQ_MODEL;
+  }
+  return _resolvedChunkModel;
+}
+
 function parseJsonFromResponse(resultText) {
   const cleaned = (resultText || '').replace(/```(?:json)?/gi, '').replace(/```/g, '').trim();
   const jsonStart = cleaned.indexOf('{');
@@ -184,15 +227,8 @@ async function repairJsonOnce(rawText, model = GROQ_MODEL) {
   return parseJsonFromResponse(repairResp.choices[0].message.content);
 }
 
-const processMeetingTranscript = async (transcript) => {
-  if (!process.env.OPENAI_API_KEY || process.env.OPENAI_API_KEY === 'your_openai_api_key_here') {
-    throw new NonRetryableError('OPENAI_API_KEY is not configured in the environment.', {
-      statusCode: 401,
-      reason: 'OPENAI_API_KEY not configured',
-    });
-  }
-
-  const prompt = `You are an expert meeting analyst AI. Your job is to produce an extremely comprehensive and actionable summary of the following meeting transcript.
+function buildSinglePassPrompt(transcript) {
+  return `You are an expert meeting analyst AI. Your job is to produce an extremely comprehensive and actionable summary of the following meeting transcript.
 
 Analyze the transcript and extract:
 1. **Overview**: A clear 3-5 sentence executive summary of what was discussed and accomplished.
@@ -220,41 +256,210 @@ Meeting Transcript:
 """
 ${transcript}
 """`;
+}
+
+function buildMapPrompt(chunkText, chunkIndex, totalChunks) {
+  return `You are summarizing segment ${chunkIndex + 1} of ${totalChunks} of a meeting transcript.
+Extract ONLY the facts present in this segment as a compact JSON object (no markdown, no backticks):
+{
+  "overview": "1-2 sentence summary of this segment",
+  "keyDecisions": ["string"],
+  "blockers": ["string"],
+  "openQuestions": ["string"],
+  "followUps": ["string"],
+  "sentiment": "string",
+  "tasks": [
+    { "content": "Task description", "ownerName": "Person's name or 'Unassigned'", "priority": "HIGH|MEDIUM|LOW" }
+  ]
+}
+
+Transcript Segment:
+"""
+${chunkText}
+"""`;
+}
+
+function buildReducePrompt(partials) {
+  return `You are merging ${partials.length} partial meeting summaries into one cohesive final summary.
+Merge and deduplicate overlapping points, and deduplicate tasks by task content and owner.
+Return ONLY a raw JSON object (no markdown, no backticks):
+{
+  "overview": "string (3-5 sentences synthesizing the whole meeting)",
+  "keyDecisions": ["string"],
+  "blockers": ["string"],
+  "openQuestions": ["string"],
+  "followUps": ["string"],
+  "sentiment": "string",
+  "tasks": [
+    { "content": "Detailed task description", "ownerName": "Person's name or 'Unassigned'", "priority": "HIGH|MEDIUM|LOW" }
+  ]
+}
+
+Partial Summaries JSON:
+${JSON.stringify(partials)}`;
+}
+
+async function callGroqJson({ model, prompt, maxTokens, limiter }) {
+  const estimatedTokens = estimateTokens(prompt) + maxTokens;
+  await limiter.acquire(model, estimatedTokens);
+
+  const response = await getOpenAI().chat.completions.create({
+    model,
+    messages: [{ role: 'user', content: prompt }],
+    temperature: 0.1,
+    reasoning_effort: 'low',
+    max_tokens: maxTokens,
+  });
+
+  const resultText = response.choices[0].message.content;
+  try {
+    return parseJsonFromResponse(resultText);
+  } catch (parseErr) {
+    console.warn('[AI Service] Initial JSON parse failed; attempting single in-call repair...');
+    try {
+      const repairTokens = Math.min(maxTokens, 2500);
+      await limiter.acquire(model, estimateTokens(resultText || '') + 200 + repairTokens);
+      return await repairJsonOnce(resultText, model);
+    } catch (repairErr) {
+      throw new NonRetryableError(repairErr.message, {
+        reason: 'JSON parse failed after repair attempt',
+        isJsonParseError: true,
+      });
+    }
+  }
+}
+
+function normalizeSummaryResult(resultJson, extra = {}) {
+  return {
+    overview: resultJson.overview || 'No overview generated.',
+    keyDecisions: Array.isArray(resultJson.keyDecisions) ? resultJson.keyDecisions : [],
+    blockers: Array.isArray(resultJson.blockers) ? resultJson.blockers : [],
+    openQuestions: Array.isArray(resultJson.openQuestions) ? resultJson.openQuestions : [],
+    followUps: Array.isArray(resultJson.followUps) ? resultJson.followUps : [],
+    sentiment: resultJson.sentiment || 'neutral',
+    tasks: deduplicateTasks(Array.isArray(resultJson.tasks) ? resultJson.tasks : []),
+    ...extra,
+  };
+}
+
+async function reducePartialsHierarchically(partials, { model, effectiveBudget, limiter }) {
+  const prompt = buildReducePrompt(partials);
+  if (estimateTokens(prompt) + REDUCE_MAX_TOKENS <= effectiveBudget || partials.length <= 1) {
+    return callGroqJson({ model, prompt, maxTokens: REDUCE_MAX_TOKENS, limiter });
+  }
+
+  // Split partials into batches that fit within the reduce budget
+  const maxPayloadTokens = Math.max(800, effectiveBudget - REDUCE_MAX_TOKENS - 300);
+  const batches = [];
+  let currentBatch = [];
+  let currentTokens = 0;
+
+  for (const partial of partials) {
+    const partialTokens = estimateTokens(JSON.stringify(partial));
+    if (currentBatch.length >= 2 && currentTokens + partialTokens > maxPayloadTokens) {
+      batches.push(currentBatch);
+      currentBatch = [];
+      currentTokens = 0;
+    }
+    currentBatch.push(partial);
+    currentTokens += partialTokens;
+    if (currentBatch.length >= 2 && currentTokens >= maxPayloadTokens) {
+      batches.push(currentBatch);
+      currentBatch = [];
+      currentTokens = 0;
+    }
+  }
+  if (currentBatch.length > 0) {
+    if (currentBatch.length === 1 && batches.length > 0) {
+      batches[batches.length - 1].push(currentBatch[0]);
+    } else {
+      batches.push(currentBatch);
+    }
+  }
+
+  const intermediatePartials = [];
+  for (const batch of batches) {
+    const batchPrompt = buildReducePrompt(batch);
+    const reducedBatch = await callGroqJson({
+      model,
+      prompt: batchPrompt,
+      maxTokens: REDUCE_MAX_TOKENS,
+      limiter,
+    });
+    intermediatePartials.push(normalizeSummaryResult(reducedBatch));
+  }
+
+  return reducePartialsHierarchically(intermediatePartials, { model, effectiveBudget, limiter });
+}
+
+const processMeetingTranscript = async (transcript) => {
+  if (!process.env.OPENAI_API_KEY || process.env.OPENAI_API_KEY === 'your_openai_api_key_here') {
+    throw new NonRetryableError('OPENAI_API_KEY is not configured in the environment.', {
+      statusCode: 401,
+      reason: 'OPENAI_API_KEY not configured',
+    });
+  }
+
+  const { tpmBudget, chunkTokens } = getChunkConfig();
+  // Leave ~8% safety margin for the chars/4 token approximation
+  const effectiveBudget = Math.floor(tpmBudget * 0.92);
+  const limiter = getRateLimiter();
+  const startStats = limiter.getStats();
 
   try {
-    const response = await getOpenAI().chat.completions.create({
-      model: GROQ_MODEL,
-      messages: [{ role: 'user', content: prompt }],
-      temperature: 0.1,
-      reasoning_effort: 'low',
-      max_tokens: 8192,
-    });
+    const singlePassPrompt = buildSinglePassPrompt(transcript);
+    const singlePassTokens = estimateTokens(singlePassPrompt) + SINGLE_PASS_MAX_TOKENS;
 
-    const resultText = response.choices[0].message.content;
-    let resultJson;
-    try {
-      resultJson = parseJsonFromResponse(resultText);
-    } catch (parseErr) {
-      console.warn('[AI Service] Initial JSON parse failed; attempting single in-call repair...');
-      try {
-        resultJson = await repairJsonOnce(resultText, GROQ_MODEL);
-      } catch (repairErr) {
-        throw new NonRetryableError(repairErr.message, {
-          reason: 'JSON parse failed after repair attempt',
-          isJsonParseError: true,
-        });
-      }
+    if (singlePassTokens <= effectiveBudget) {
+      const resultJson = await callGroqJson({
+        model: GROQ_MODEL,
+        prompt: singlePassPrompt,
+        maxTokens: SINGLE_PASS_MAX_TOKENS,
+        limiter,
+      });
+      const endStats = limiter.getStats();
+      return normalizeSummaryResult(resultJson, {
+        chunkCount: 1,
+        model: GROQ_MODEL,
+        rateLimitWaits: endStats.waitCount - startStats.waitCount,
+        rateLimitWaitMs: endStats.totalWaitMs - startStats.totalWaitMs,
+      });
     }
 
-    return {
-      overview: resultJson.overview || 'No overview generated.',
-      keyDecisions: resultJson.keyDecisions || [],
-      blockers: resultJson.blockers || [],
-      openQuestions: resultJson.openQuestions || [],
-      followUps: resultJson.followUps || [],
-      sentiment: resultJson.sentiment || 'neutral',
-      tasks: resultJson.tasks || [],
-    };
+    const chunks = chunkTranscript(transcript, { chunkTokens });
+    if (chunks.length === 0) {
+      throw new NonRetryableError('Transcript is empty.', {
+        statusCode: 400,
+        reason: 'Empty transcript',
+      });
+    }
+
+    const chunkModel = await resolveChunkModel();
+    const partials = [];
+    for (let i = 0; i < chunks.length; i += 1) {
+      const mapPrompt = buildMapPrompt(chunks[i], i, chunks.length);
+      const partial = await callGroqJson({
+        model: chunkModel,
+        prompt: mapPrompt,
+        maxTokens: MAP_MAX_TOKENS,
+        limiter,
+      });
+      partials.push(normalizeSummaryResult(partial));
+    }
+
+    const finalJson = await reducePartialsHierarchically(partials, {
+      model: GROQ_MODEL,
+      effectiveBudget,
+      limiter,
+    });
+
+    const endStats = limiter.getStats();
+    return normalizeSummaryResult(finalJson, {
+      chunkCount: chunks.length,
+      model: GROQ_MODEL,
+      rateLimitWaits: endStats.waitCount - startStats.waitCount,
+      rateLimitWaitMs: endStats.totalWaitMs - startStats.totalWaitMs,
+    });
   } catch (error) {
     const errorStatus = error.status || error.statusCode || (error.response && error.response.status) || 'N/A';
     const errorBody = error.error ? JSON.stringify(error.error) : (error.body ? JSON.stringify(error.body) : error.message);
