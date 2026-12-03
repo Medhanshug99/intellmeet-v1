@@ -249,11 +249,10 @@ export default function MeetingRoom() {
     const spokenLog = meetingTranscript.map(t => `${t.senderName}: ${t.text}`).join('\n');
     const combinedData = `--- CHAT LOGS ---\n${chatLog}\n\n--- SPOKEN TRANSCRIPT ---\n${spokenLog}`.trim();
     
-    const result = await processMeetingAI(meetingId, combinedData || 'Meeting concluded with no recorded data.');
+    const result = await processMeetingAI(meetingId, (chatLog || spokenLog) ? combinedData : '');
     if (result) {
-      showRoomToast('Meeting analyzed successfully. Redirecting...', 'info', 3000);
-      setTimeout(() => navigate('/dashboard'), 3000);
-    } else {
+      showRoomToast('Summary is being generated', 'info', 1500);
+      setTimeout(() => navigate(`/meetings/${meetingId}/summary`), 1500);
     }
   };
 
