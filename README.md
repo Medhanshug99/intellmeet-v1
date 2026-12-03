@@ -188,6 +188,41 @@ Performance targets from the original specification:
 
 ---
 
+## RBAC & Route Policy
+
+IntellMeet uses a 4-tier access model combining **global roles** (`User.role`), **per-resource roles** (meeting `hostId` / workspace `memberIds`), and **guest link access**:
+
+| Tier | Scope | How Assigned | Access Summary |
+|---|---|---|---|
+| `GUEST` | Unauthenticated or non-member | No JWT, or authenticated user outside workspace | View meeting by link, join by link, request admission, fetch LiveKit join token |
+| `MEMBER` | Global (`User.role`) / Per-resource (`Workspace.memberIds`) | Default user role; invited/added to workspace | Create/read workspaces, create meetings & tasks in own workspaces, manage own profile & payments |
+| `HOST` | Per-resource (`Meeting.hostId`) | Creator of a specific meeting | Update/delete meeting, trigger `process-ai`, update summary, run host socket controls (`mute-all`, `approve-participant`, `reject-participant`) |
+| `ADMIN` | Global (`User.role`) | Explicitly assigned `'ADMIN'` | System-wide override across workspace, meeting, task, and socket host controls |
+
+> **Note on `PRO`:** `User.role` enum retains `'PRO'` (`['MEMBER', 'HOST', 'ADMIN', 'PRO']`) for existing billing records written by Razorpay verification, but `PRO` is a subscription tier rather than an access-control role (`normalizeAccessRole('PRO')` evaluates as `MEMBER`).
+
+### Route Policy
+
+| Method & Path | Middleware | Policy |
+|---|---|---|
+| `POST /api/v1/auth/register`, `login`, `send-otp`, `verify-otp`, `resend-otp`, `refresh`, `logout`, `GET check-email` | Rate limiters / validators | Public (auth & session lifecycle) |
+| `GET /api/v1/auth/me`, `POST /api/v1/auth/logout-all` | `requireAuth` | Authenticated user |
+| `GET / PATCH / DELETE /api/v1/users/me` | `requireAuth` | Authenticated self |
+| `POST /api/v1/workspaces` | `requireAuth`, `requireRole(MEMBER, HOST, ADMIN)` | Authenticated user |
+| `GET /api/v1/workspaces` | `requireAuth` | Authenticated user's workspaces |
+| `GET /api/v1/workspaces/:id`, `GET /:id/analytics` | `requireAuth`, `requireWorkspaceMember('id')` | Workspace member or `ADMIN` |
+| `POST /api/v1/workspaces/:id/invites` | `requireAuth`, `requireWorkspaceMember('id')` | Workspace member (owner enforced in service) |
+| `POST / GET /api/v1/meetings` | `requireAuth`, `requireWorkspaceMember(...)` | Workspace member or `ADMIN` |
+| `GET /api/v1/meetings/:id`, `POST /:id/join`, `GET /:id/token` | `optionalAuth` | Guest-capable (link access) |
+| `POST /api/v1/meetings/:id/leave` | `requireAuth` | Authenticated participant |
+| `PATCH / DELETE /api/v1/meetings/:id`, `POST /:id/process-ai`, `PATCH /:id/summary` | `requireAuth`, `requireMeetingHost('id')` | Meeting `HOST` or `ADMIN` |
+| `GET /api/v1/meetings/:id/summary` | `requireAuth` | Authenticated user |
+| `POST / GET /api/v1/tasks` | `requireAuth`, `requireWorkspaceMember(...)` | Workspace member or `ADMIN` |
+| `PATCH / DELETE /api/v1/tasks/:id` | `requireAuth`, `requireTaskWorkspaceMember('id')` | Workspace member or `ADMIN` |
+| `POST /api/v1/payments/create-order`, `POST /verify` | `requireAuth` | Authenticated user |
+
+---
+
 ## Deployment
 
 The backend requires persistent WebSocket connections, so serverless hosting (Vercel, Netlify Functions) does not work for it.
