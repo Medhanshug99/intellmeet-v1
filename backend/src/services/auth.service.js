@@ -130,24 +130,69 @@ const loginUser = async (email, password, meta = {}) => {
   return { accessToken, refreshToken, user: userObject };
 };
 
-const refreshAccessToken = async (refreshToken) => {
+const refreshAccessToken = async (refreshToken, meta = {}) => {
   if (!refreshToken) {
     throw new AppError('Refresh token required', 401);
   }
 
+  let decoded;
   try {
-    const decoded = jwt.verify(refreshToken, getRefreshSecret());
-    const user = await User.findById(decoded.id);
-
-    if (!user) {
-      throw new AppError('Invalid token', 401);
-    }
-
-    const { accessToken, refreshToken: newRefreshToken } = generateTokens(user._id);
-    return { accessToken, newRefreshToken, user };
+    decoded = jwt.verify(refreshToken, getRefreshSecret());
   } catch (error) {
     throw new AppError('Invalid or expired refresh token', 401);
   }
+
+  if (!decoded || !decoded.id || !decoded.jti || !decoded.familyId) {
+    throw new AppError('Invalid refresh token payload', 401);
+  }
+
+  const user = await User.findById(decoded.id);
+  if (!user) {
+    throw new AppError('Invalid token', 401);
+  }
+
+  const now = new Date();
+  const tokenHash = hashToken(refreshToken);
+  const newJti = crypto.randomUUID();
+
+  // Atomic claim ensures two concurrent refresh requests with the same token cannot both succeed.
+  const claimed = await RefreshToken.findOneAndUpdate(
+    {
+      jti: decoded.jti,
+      userId: user._id,
+      tokenHash,
+      revokedAt: null,
+      expiresAt: { $gt: now },
+    },
+    {
+      $set: {
+        revokedAt: now,
+        replacedByJti: newJti,
+      },
+    },
+    { new: false }
+  );
+
+  if (!claimed) {
+    throw new AppError('Invalid or expired refresh token', 401);
+  }
+
+  const { accessToken, refreshToken: newRefreshToken } = generateTokens(user._id, {
+    jti: newJti,
+    familyId: claimed.familyId,
+  });
+
+  await RefreshToken.create({
+    userId: user._id,
+    jti: newJti,
+    familyId: claimed.familyId,
+    tokenHash: hashToken(newRefreshToken),
+    expiresAt: new Date(Date.now() + REFRESH_TTL_MS),
+    userAgent: meta.userAgent ? String(meta.userAgent).slice(0, 512) : null,
+    ip: meta.ip ? String(meta.ip).slice(0, 128) : null,
+  });
+
+  return { accessToken, newRefreshToken, user };
 };
 
 module.exports = {

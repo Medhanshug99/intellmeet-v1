@@ -105,7 +105,10 @@ const resendOtp = async (req, res, next) => {
 const refresh = async (req, res, next) => {
   try {
     const refreshToken = req.cookies.refreshToken;
-    const { accessToken, newRefreshToken, user } = await authService.refreshAccessToken(refreshToken);
+    const { accessToken, newRefreshToken, user } = await authService.refreshAccessToken(refreshToken, {
+      userAgent: req.get('user-agent'),
+      ip: req.ip,
+    });
 
     res.cookie('refreshToken', newRefreshToken, {
       ...getRefreshCookieOptions(),
