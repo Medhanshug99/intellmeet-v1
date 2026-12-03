@@ -1,7 +1,11 @@
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcrypt');
 const User = require('../models/User');
+const RefreshToken = require('../models/RefreshToken');
 const { AppError } = require('../middlewares/error.middleware');
+
+const REFRESH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 const DEV_FALLBACK_ACCESS_SECRET = 'dev_only_jwt_access_secret_do_not_use_in_prod';
 const DEV_FALLBACK_REFRESH_SECRET = 'dev_only_jwt_refresh_secret_do_not_use_in_prod';
@@ -22,7 +26,13 @@ const getRefreshSecret = () => {
   return DEV_FALLBACK_REFRESH_SECRET;
 };
 
-const generateTokens = (userId) => {
+const hashToken = (rawToken) =>
+  crypto.createHash('sha256').update(String(rawToken)).digest('hex');
+
+const generateTokens = (userId, { jti = null, familyId = null } = {}) => {
+  const tokenJti = jti || crypto.randomUUID();
+  const tokenFamilyId = familyId || crypto.randomUUID();
+
   const accessToken = jwt.sign(
     { id: userId },
     getAccessSecret(),
@@ -30,12 +40,28 @@ const generateTokens = (userId) => {
   );
 
   const refreshToken = jwt.sign(
-    { id: userId },
+    { id: userId, jti: tokenJti, familyId: tokenFamilyId },
     getRefreshSecret(),
     { expiresIn: '7d' }
   );
 
-  return { accessToken, refreshToken };
+  return { accessToken, refreshToken, jti: tokenJti, familyId: tokenFamilyId };
+};
+
+const issueSessionTokens = async (userId, { familyId = null, userAgent = null, ip = null } = {}) => {
+  const { accessToken, refreshToken, jti, familyId: resolvedFamilyId } = generateTokens(userId, { familyId });
+
+  await RefreshToken.create({
+    userId,
+    jti,
+    familyId: resolvedFamilyId,
+    tokenHash: hashToken(refreshToken),
+    expiresAt: new Date(Date.now() + REFRESH_TTL_MS),
+    userAgent: userAgent ? String(userAgent).slice(0, 512) : null,
+    ip: ip ? String(ip).slice(0, 128) : null,
+  });
+
+  return { accessToken, refreshToken, jti, familyId: resolvedFamilyId };
 };
 
 const registerUser = async ({ name, email, password }) => {
@@ -77,7 +103,7 @@ const checkUserExists = async (email) => {
   return user;
 };
 
-const loginUser = async (email, password) => {
+const loginUser = async (email, password, meta = {}) => {
   const normalizedEmail = email.toLowerCase().trim();
 
   const user = await User.findOne({ email: normalizedEmail }).select('+password');
@@ -96,7 +122,7 @@ const loginUser = async (email, password) => {
     throw new AppError('Invalid email or password', 401);
   }
 
-  const { accessToken, refreshToken } = generateTokens(user._id);
+  const { accessToken, refreshToken } = await issueSessionTokens(user._id, meta);
 
   const userObject = user.toObject();
   delete userObject.password;
@@ -129,6 +155,8 @@ module.exports = {
   loginUser,
   checkUserExists,
   generateTokens,
+  issueSessionTokens,
+  hashToken,
   refreshAccessToken,
   getAccessSecret,
   getRefreshSecret,

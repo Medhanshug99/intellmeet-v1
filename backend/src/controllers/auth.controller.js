@@ -46,7 +46,10 @@ const login = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Email and password are required.' });
     }
 
-    const { accessToken, refreshToken, user } = await authService.loginUser(email, password);
+    const { accessToken, refreshToken, user } = await authService.loginUser(email, password, {
+      userAgent: req.get('user-agent'),
+      ip: req.ip,
+    });
 
     res.cookie('refreshToken', refreshToken, {
       ...getRefreshCookieOptions(),
@@ -79,7 +82,10 @@ const verifyOtp = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Email, token, and type are required.' });
     }
 
-    const { tokens, user } = await otpService.verifyOtpToken(email, token, type);
+    const { tokens, user } = await otpService.verifyOtpToken(email, token, type, {
+      userAgent: req.get('user-agent'),
+      ip: req.ip,
+    });
 
     res.cookie('refreshToken', tokens.refreshToken, {
       ...getRefreshCookieOptions(),

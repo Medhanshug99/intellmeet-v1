@@ -3,7 +3,7 @@ const OtpToken = require('../models/OtpToken');
 const User = require('../models/User');
 const { sendOtpEmail } = require('./mailer.service');
 const { AppError } = require('../middlewares/error.middleware');
-const { generateTokens } = require('./auth.service');
+const { issueSessionTokens } = require('./auth.service');
 
 const OTP_EXPIRY_MINUTES = 10;
 const OTP_COOLDOWN_SECONDS = 60; 
@@ -59,7 +59,7 @@ const generateAndSendOtp = async (email, type) => {
   return { sent: true };
 };
 
-const verifyOtpToken = async (email, token, type) => {
+const verifyOtpToken = async (email, token, type, meta = {}) => {
   const normalizedEmail = email.toLowerCase();
   
   const record = await OtpToken.findOne({
@@ -96,7 +96,7 @@ const verifyOtpToken = async (email, token, type) => {
      throw new AppError('User not found. Please register first.', 404);
   }
 
-  const tokens = generateTokens(user._id);
+  const tokens = await issueSessionTokens(user._id, meta);
 
   return { tokens, user };
 };
