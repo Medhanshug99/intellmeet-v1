@@ -6,6 +6,9 @@ const RefreshToken = require('../models/RefreshToken');
 const { AppError } = require('../middlewares/error.middleware');
 
 const REFRESH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+// 10-second grace window prevents legitimate concurrent frontend refresh calls
+// (e.g., parallel 401 interceptor retries) from triggering false-positive reuse revocation.
+const REFRESH_GRACE_WINDOW_MS = 10 * 1000;
 
 const DEV_FALLBACK_ACCESS_SECRET = 'dev_only_jwt_access_secret_do_not_use_in_prod';
 const DEV_FALLBACK_REFRESH_SECRET = 'dev_only_jwt_refresh_secret_do_not_use_in_prod';
@@ -174,6 +177,36 @@ const refreshAccessToken = async (refreshToken, meta = {}) => {
   );
 
   if (!claimed) {
+    const existing = await RefreshToken.findOne({ jti: decoded.jti, tokenHash });
+    if (existing && existing.revokedAt) {
+      const elapsedSinceRevokedMs = now.getTime() - existing.revokedAt.getTime();
+      if (existing.replacedByJti && elapsedSinceRevokedMs <= REFRESH_GRACE_WINDOW_MS) {
+        const activeReplacement = await RefreshToken.findOne({
+          jti: existing.replacedByJti,
+          revokedAt: null,
+          expiresAt: { $gt: now },
+        }).select('_id');
+
+        if (activeReplacement) {
+          const { accessToken } = generateTokens(user._id, {
+            jti: existing.replacedByJti,
+            familyId: existing.familyId,
+          });
+          return { accessToken, newRefreshToken: null, user };
+        }
+      }
+
+      // Reuse detected outside grace window (or on an explicitly revoked family) -> revoke entire family
+      await RefreshToken.updateMany(
+        { familyId: existing.familyId, revokedAt: null },
+        { $set: { revokedAt: now } }
+      );
+      console.warn(
+        `[Security] Refresh token reuse detected for user=${existing.userId} family=${existing.familyId} jti=${existing.jti}; revoked token family.`
+      );
+      throw new AppError('Refresh token reuse detected. Session revoked.', 401);
+    }
+
     throw new AppError('Invalid or expired refresh token', 401);
   }
 

@@ -110,10 +110,12 @@ const refresh = async (req, res, next) => {
       ip: req.ip,
     });
 
-    res.cookie('refreshToken', newRefreshToken, {
-      ...getRefreshCookieOptions(),
-      maxAge: 7 * 24 * 60 * 60 * 1000,
-    });
+    if (newRefreshToken) {
+      res.cookie('refreshToken', newRefreshToken, {
+        ...getRefreshCookieOptions(),
+        maxAge: 7 * 24 * 60 * 60 * 1000,
+      });
+    }
 
     return sendSuccess(res, 200, 'Token refreshed successfully.', { accessToken, user });
   } catch (error) {
