@@ -89,6 +89,8 @@ if (!redisUrl) {
         workspaceId: meeting.workspaceId,
         status: 'TODO',
         source: 'AI',
+        ownerName: taskData.ownerName || 'Unassigned',
+        priority: ['HIGH', 'MEDIUM', 'LOW'].includes(taskData.priority) ? taskData.priority : 'MEDIUM',
         ...(assigneeId && { assigneeId }),
       });
     }

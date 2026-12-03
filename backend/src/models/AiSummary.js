@@ -32,6 +32,10 @@ const aiSummarySchema = new mongoose.Schema({
     type: String,
     default: null,
   },
+  transcript: {
+    type: String,
+    default: null,
+  },
   overview: String,
   keyDecisions: [String],
   blockers: [String],

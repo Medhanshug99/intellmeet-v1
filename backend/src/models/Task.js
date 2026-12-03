@@ -23,6 +23,15 @@ const taskSchema = new mongoose.Schema({
     ref: 'User',
     index: true,
   },
+  ownerName: {
+    type: String,
+    default: 'Unassigned',
+  },
+  priority: {
+    type: String,
+    enum: ['HIGH', 'MEDIUM', 'LOW'],
+    default: 'MEDIUM',
+  },
   status: {
     type: String,
     enum: ['TODO', 'IN_PROGRESS', 'DONE'],

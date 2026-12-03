@@ -68,11 +68,15 @@ const getMeetingById = async (meetingId, userId) => {
   }
 
   const aiSummary = await AiSummary.findOne({ meetingId }).select(
-    'status failureReason chunkCount attempts processingMs model overview keyDecisions blockers openQuestions followUps sentiment publishedAt updatedAt'
+    'status failureReason chunkCount attempts processingMs model transcript overview keyDecisions blockers openQuestions followUps sentiment publishedAt updatedAt'
   );
+  const tasks = await Task.find({ meetingId })
+    .populate('assigneeId', 'displayName name')
+    .select('title status priority ownerName assigneeId source createdAt');
 
   const meetingObj = meeting.toObject();
   meetingObj.aiSummary = aiSummary ? aiSummary.toObject() : null;
+  meetingObj.tasks = tasks;
   return meetingObj;
 };
 
@@ -83,8 +87,11 @@ const getMeetingSummary = async (meetingId) => {
   }
 
   const summary = await AiSummary.findOne({ meetingId }).select(
-    'meetingId status failureReason chunkCount attempts processingMs model overview keyDecisions blockers openQuestions followUps sentiment publishedAt updatedAt'
+    'meetingId status failureReason chunkCount attempts processingMs model transcript overview keyDecisions blockers openQuestions followUps sentiment publishedAt updatedAt'
   );
+  const tasks = await Task.find({ meetingId })
+    .populate('assigneeId', 'displayName name')
+    .select('title status priority ownerName assigneeId source createdAt');
 
   if (!summary) {
     return {
@@ -92,10 +99,15 @@ const getMeetingSummary = async (meetingId) => {
       status: 'PENDING',
       failureReason: null,
       chunkCount: null,
+      transcript: null,
+      tasks,
     };
   }
 
-  return summary;
+  return {
+    ...summary.toObject(),
+    tasks,
+  };
 };
 
 const updateMeeting = async (meetingId, updateData, userId) => {
@@ -261,6 +273,8 @@ async function runSummaryWithoutRedis(meeting, transcript) {
           workspaceId: meeting.workspaceId,
           status: 'TODO',
           source: 'AI',
+          ownerName: taskData.ownerName || 'Unassigned',
+          priority: ['HIGH', 'MEDIUM', 'LOW'].includes(taskData.priority) ? taskData.priority : 'MEDIUM',
         });
       }
 
@@ -330,7 +344,7 @@ const processMeetingAI = async (meetingId, transcript, userId) => {
 
   await AiSummary.findOneAndUpdate(
     { meetingId },
-    { meetingId, status: 'PENDING', failureReason: null },
+    { meetingId, status: 'PENDING', failureReason: null, transcript },
     { upsert: true, new: true }
   );
 
