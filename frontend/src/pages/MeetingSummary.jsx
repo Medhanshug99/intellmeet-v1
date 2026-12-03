@@ -15,6 +15,7 @@ import {
   HelpCircle,
   ArrowRight,
   FileText,
+  RefreshCw,
 } from 'lucide-react';
 import { api } from '../store/authStore';
 
@@ -75,6 +76,7 @@ export default function MeetingSummary() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [transcriptOpen, setTranscriptOpen] = useState(false);
+  const [retrying, setRetrying] = useState(false);
 
   const pollStartRef = useRef(Date.now());
 
@@ -109,7 +111,23 @@ export default function MeetingSummary() {
 
   // Poll every 5s while PENDING or PROCESSING, stop on DRAFT/PUBLISHED/FAILED or after 10 min
   useEffect(() => {
-    const statusUpper = (summary?.status || 'PENDING').toUpperCase();
+    const handleRetry = async () => {
+    try {
+      setRetrying(true);
+      await api.post(`/meetings/${meetingId}/process-ai`, {
+        transcript: summary?.transcript || '',
+      });
+      setSummary((prev) => ({ ...(prev || {}), status: 'PROCESSING', failureReason: null }));
+      pollStartRef.current = Date.now();
+      await fetchSummary();
+    } catch (err) {
+      setError(err.response?.data?.message || err.message || 'Retry failed');
+    } finally {
+      setRetrying(false);
+    }
+  };
+
+  const statusUpper = (summary?.status || 'PENDING').toUpperCase();
     const isTerminal = statusUpper === 'DRAFT' || statusUpper === 'PUBLISHED' || statusUpper === 'FAILED';
     if (isTerminal) return undefined;
 
@@ -148,6 +166,22 @@ export default function MeetingSummary() {
       if (socket) socket.disconnect();
     };
   }, [meetingId, fetchSummary]);
+
+  const handleRetry = async () => {
+    try {
+      setRetrying(true);
+      await api.post(`/meetings/${meetingId}/process-ai`, {
+        transcript: summary?.transcript || '',
+      });
+      setSummary((prev) => ({ ...(prev || {}), status: 'PROCESSING', failureReason: null }));
+      pollStartRef.current = Date.now();
+      await fetchSummary();
+    } catch (err) {
+      setError(err.response?.data?.message || err.message || 'Retry failed');
+    } finally {
+      setRetrying(false);
+    }
+  };
 
   const statusUpper = (summary?.status || 'PENDING').toUpperCase();
   const isProcessing = statusUpper === 'PENDING' || statusUpper === 'PROCESSING';
@@ -251,6 +285,15 @@ export default function MeetingSummary() {
                 {summary?.failureReason || 'An unexpected error occurred while processing this meeting.'}
               </p>
             </div>
+            <button
+              type="button"
+              onClick={handleRetry}
+              disabled={retrying}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-red-500/20 text-red-200 hover:bg-red-500/30 border border-red-500/30 transition-colors disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${retrying ? 'animate-spin' : ''}`} />
+              {retrying ? 'Retrying...' : 'Retry'}
+            </button>
           </div>
         )}
 

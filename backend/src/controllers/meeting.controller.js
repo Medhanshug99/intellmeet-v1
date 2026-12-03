@@ -71,10 +71,7 @@ const leaveMeeting = async (req, res, next) => {
 
 const processMeetingAI = async (req, res, next) => {
   try {
-    const { transcript } = req.body;
-    if (!transcript) {
-      return res.status(400).json({ success: false, message: 'Transcript is required' });
-    }
+    const transcript = typeof req.body?.transcript === 'string' ? req.body.transcript : '';
     const result = await meetingService.processMeetingAI(req.params.id, transcript, req.user.id);
     return sendSuccess(res, 200, 'Meeting processed successfully with AI', result);
   } catch (error) {
