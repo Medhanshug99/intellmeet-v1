@@ -3,10 +3,22 @@ const OtpToken = require('../models/OtpToken');
 const User = require('../models/User');
 const { sendOtpEmail } = require('./mailer.service');
 const { AppError } = require('../middlewares/error.middleware');
-const { issueSessionTokens } = require('./auth.service');
+const { issueSessionTokens, getAccessSecret } = require('./auth.service');
 
 const OTP_EXPIRY_MINUTES = 10;
-const OTP_COOLDOWN_SECONDS = 60; 
+const OTP_COOLDOWN_SECONDS = 60;
+
+const hashOtp = (rawOtp) => {
+  const secret = process.env.OTP_HMAC_SECRET || getAccessSecret();
+  return crypto.createHmac('sha256', secret).update(String(rawOtp)).digest('hex');
+};
+
+const verifyOtpHash = (rawOtp, storedHash) => {
+  const candidateBuf = Buffer.from(hashOtp(rawOtp), 'utf8');
+  const storedBuf = Buffer.from(String(storedHash || ''), 'utf8');
+  if (candidateBuf.length !== storedBuf.length) return false;
+  return crypto.timingSafeEqual(candidateBuf, storedBuf);
+};
 
 const generateNumericOtp = () => {
   const buf = crypto.randomInt(100000, 999999);
@@ -49,7 +61,7 @@ const generateAndSendOtp = async (email, type) => {
 
   await OtpToken.create({
     email: normalizedEmail,
-    tokenHash: token,
+    tokenHash: hashOtp(token),
     type,
     expiresAt,
   });
@@ -80,7 +92,7 @@ const verifyOtpToken = async (email, token, type, meta = {}) => {
     throw new AppError('This code has expired. Please request a new one.', 400);
   }
 
-  if (record.tokenHash !== token) {
+  if (!verifyOtpHash(token, record.tokenHash)) {
     record.attempts += 1;
     await record.save();
     
@@ -88,8 +100,7 @@ const verifyOtpToken = async (email, token, type, meta = {}) => {
     throw new AppError(`Invalid code. ${remaining} attempts remaining.`, 400);
   }
 
-  record.isUsed = true;
-  await record.save();
+  await OtpToken.deleteOne({ _id: record._id });
 
   const user = await User.findOne({ email: normalizedEmail });
   if (!user) {
@@ -101,4 +112,4 @@ const verifyOtpToken = async (email, token, type, meta = {}) => {
   return { tokens, user };
 };
 
-module.exports = { generateAndSendOtp, verifyOtpToken };
+module.exports = { generateAndSendOtp, verifyOtpToken, hashOtp };
