@@ -26,7 +26,7 @@ const getMeetings = async (req, res, next) => {
 
 const getMeeting = async (req, res, next) => {
   try {
-    const meeting = await meetingService.getMeetingById(req.params.id, req.user.id);
+    const meeting = await meetingService.getMeetingById(req.params.id, req.user ? req.user.id : null);
     return sendSuccess(res, 200, 'Meeting retrieved successfully', meeting);
   } catch (error) {
     next(error);
@@ -53,6 +53,13 @@ const deleteMeeting = async (req, res, next) => {
 
 const joinMeeting = async (req, res, next) => {
   try {
+    if (!req.user) {
+      const meeting = await meetingService.getMeetingById(req.params.id, null);
+      if (meeting.status === 'COMPLETED' || meeting.status === 'CANCELLED') {
+        return res.status(400).json({ success: false, message: `Cannot join a meeting that is ${meeting.status.toLowerCase()}` });
+      }
+      return sendSuccess(res, 200, 'Guest join info retrieved', meeting);
+    }
     const meeting = await meetingService.joinMeeting(req.params.id, req.user.id);
     return sendSuccess(res, 200, 'Joined meeting successfully', meeting);
   } catch (error) {
@@ -100,10 +107,17 @@ const updateSummary = async (req, res, next) => {
 const generateToken = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const participantName = req.user?.name || req.user?.email?.split('@')[0] || 'User';
-    const participantId = req.user?.id || `user_${Math.floor(Math.random() * 10000)}`;
+    const participantName = req.user?.name || req.user?.displayName || req.user?.email?.split('@')[0] || req.query?.name || 'Guest';
+    const participantId = req.user?.id || `guest_${Math.floor(Math.random() * 100000)}`;
 
-    await meetingService.joinMeeting(id, req.user.id);
+    if (req.user) {
+      await meetingService.joinMeeting(id, req.user.id);
+    } else {
+      const meeting = await meetingService.getMeetingById(id, null);
+      if (meeting.status === 'COMPLETED' || meeting.status === 'CANCELLED') {
+        return res.status(400).json({ success: false, message: `Cannot join a meeting that is ${meeting.status.toLowerCase()}` });
+      }
+    }
 
     if (!process.env.LIVEKIT_API_KEY || !process.env.LIVEKIT_API_SECRET) {
       return res.status(500).json({ success: false, message: 'LiveKit credentials not configured on server' });

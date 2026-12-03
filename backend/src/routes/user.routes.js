@@ -1,10 +1,10 @@
 const express = require('express');
 const userController = require('../controllers/user.controller');
-const { protect } = require('../middlewares/auth.middleware');
+const { requireAuth } = require('../middlewares/auth.middleware');
 
 const router = express.Router();
 
-router.use(protect);
+router.use(requireAuth);
 
 router.route('/me')
   .get(userController.getMe)

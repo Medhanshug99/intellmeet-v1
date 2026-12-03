@@ -2,14 +2,19 @@ const express = require('express');
 const { body } = require('express-validator');
 const { validate } = require('../middlewares/validate.middleware');
 const meetingController = require('../controllers/meeting.controller');
-const { protect } = require('../middlewares/auth.middleware');
+const {
+  requireAuth,
+  optionalAuth,
+  requireWorkspaceMember,
+  requireMeetingHost,
+} = require('../middlewares/auth.middleware');
 
 const router = express.Router();
 
-router.use(protect);
-
 router.route('/')
   .post(
+    requireAuth,
+    requireWorkspaceMember('workspace'),
     [
       body('title', 'Title is required').not().isEmpty(),
       body('workspace', 'Workspace ID is required').not().isEmpty(),
@@ -18,19 +23,19 @@ router.route('/')
     validate,
     meetingController.createMeeting
   )
-  .get(meetingController.getMeetings);
+  .get(requireAuth, requireWorkspaceMember('workspaceId'), meetingController.getMeetings);
 
 router.route('/:id')
-  .get(meetingController.getMeeting)
-  .patch(meetingController.updateMeeting)
-  .delete(meetingController.deleteMeeting);
+  .get(optionalAuth, meetingController.getMeeting)
+  .patch(requireAuth, requireMeetingHost('id'), meetingController.updateMeeting)
+  .delete(requireAuth, requireMeetingHost('id'), meetingController.deleteMeeting);
 
-router.post('/:id/join', meetingController.joinMeeting);
-router.post('/:id/leave', meetingController.leaveMeeting);
-router.post('/:id/process-ai', meetingController.processMeetingAI);
+router.post('/:id/join', optionalAuth, meetingController.joinMeeting);
+router.post('/:id/leave', requireAuth, meetingController.leaveMeeting);
+router.post('/:id/process-ai', requireAuth, requireMeetingHost('id'), meetingController.processMeetingAI);
 router.route('/:id/summary')
-  .get(meetingController.getSummary)
-  .patch(meetingController.updateSummary);
-router.get('/:id/token', meetingController.generateToken);
+  .get(requireAuth, meetingController.getSummary)
+  .patch(requireAuth, requireMeetingHost('id'), meetingController.updateSummary);
+router.get('/:id/token', optionalAuth, meetingController.generateToken);
 
 module.exports = router;
