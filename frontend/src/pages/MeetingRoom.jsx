@@ -17,8 +17,13 @@ import { ControlBar } from '../components/meeting/ControlBar';
 import { SidePanel } from '../components/meeting/SidePanel';
 import { FloatingReactions } from '../components/meeting/FloatingReactions';
 
-const SOCKET_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5005/api/v1')
-  .replace(/\/api\/v\d+\/?$/, '');
+const SOCKET_URL =
+  import.meta.env.VITE_SOCKET_URL ||
+  (import.meta.env.VITE_API_URL && !import.meta.env.VITE_API_URL.startsWith('/')
+    ? import.meta.env.VITE_API_URL.replace(/\/api\/v\d+\/?$/, '')
+    : import.meta.env.PROD
+      ? 'https://intellmeet-v1.onrender.com'
+      : 'http://localhost:5005');
 
 // Lightweight room-level toast
 function RoomToast({ message, type = 'info', onDismiss }) {

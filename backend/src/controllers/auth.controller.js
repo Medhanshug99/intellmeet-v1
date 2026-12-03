@@ -32,6 +32,13 @@ const checkEmail = async (req, res, next) => {
   }
 };
 
+const getRefreshCookieOptions = () => ({
+  httpOnly: true,
+  secure: process.env.NODE_ENV === 'production',
+  sameSite: 'lax',
+  path: '/api/v1/auth',
+});
+
 const login = async (req, res, next) => {
   try {
     const { email, password } = req.body;
@@ -42,10 +49,8 @@ const login = async (req, res, next) => {
     const { accessToken, refreshToken, user } = await authService.loginUser(email, password);
 
     res.cookie('refreshToken', refreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 7 * 24 * 60 * 60 * 1000 
+      ...getRefreshCookieOptions(),
+      maxAge: 7 * 24 * 60 * 60 * 1000,
     });
 
     return sendSuccess(res, 200, 'Logged in successfully.', { accessToken, user });
@@ -77,10 +82,8 @@ const verifyOtp = async (req, res, next) => {
     const { tokens, user } = await otpService.verifyOtpToken(email, token, type);
 
     res.cookie('refreshToken', tokens.refreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 7 * 24 * 60 * 60 * 1000 
+      ...getRefreshCookieOptions(),
+      maxAge: 7 * 24 * 60 * 60 * 1000,
     });
 
     return sendSuccess(res, 200, 'Code verified successfully.', { accessToken: tokens.accessToken, user });
@@ -99,15 +102,13 @@ const refresh = async (req, res, next) => {
     const { accessToken, newRefreshToken, user } = await authService.refreshAccessToken(refreshToken);
 
     res.cookie('refreshToken', newRefreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 7 * 24 * 60 * 60 * 1000
+      ...getRefreshCookieOptions(),
+      maxAge: 7 * 24 * 60 * 60 * 1000,
     });
 
     return sendSuccess(res, 200, 'Token refreshed successfully.', { accessToken, user });
   } catch (error) {
-    res.clearCookie('refreshToken');
+    res.clearCookie('refreshToken', getRefreshCookieOptions());
     next(error);
   }
 };
@@ -123,7 +124,7 @@ const me = async (req, res, next) => {
 
 const logout = async (req, res, next) => {
   try {
-    res.clearCookie('refreshToken');
+    res.clearCookie('refreshToken', getRefreshCookieOptions());
     return sendSuccess(res, 200, 'Logged out successfully');
   } catch (error) {
     next(error);

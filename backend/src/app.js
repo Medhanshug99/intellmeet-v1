@@ -16,6 +16,7 @@ const taskRoutes = require('./routes/task.routes');
 const paymentRoutes = require('./routes/payment.routes');
 
 const app = express();
+app.set('trust proxy', 1);
 
 app.use(helmet());
 app.use(express.json());
