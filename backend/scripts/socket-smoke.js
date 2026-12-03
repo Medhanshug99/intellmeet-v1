@@ -316,6 +316,69 @@ async function run() {
     await rejoinMsgPromise;
     record('Guest reconnect & rejoin works', true);
 
+    // 11. Force-disconnect and reconnect guest socket with a refreshed token using frontend rejoin logic
+    const refreshedGuestTokens = authService.generateTokens(guestUser._id);
+    let duplicateJoinBroadcasts = 0;
+    const onDuplicateJoin = (p) => {
+      if (p.userId === guestUser._id.toString()) duplicateJoinBroadcasts += 1;
+    };
+    hostSocket.on('user-connected', onDuplicateJoin);
+
+    rejoinedGuest.disconnect();
+    await sleep(100);
+    rejoinedGuest.auth = { token: refreshedGuestTokens.accessToken };
+    await new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('Rejoin connect timeout')), 4000);
+      rejoinedGuest.once('connect', () => {
+        clearTimeout(t);
+        rejoinedGuest.emit('join-meeting', {
+          meetingId,
+          userId: guestUser._id.toString(),
+          name: guestUser.displayName,
+          rejoin: true,
+        });
+        resolve();
+      });
+      rejoinedGuest.connect();
+    });
+    await sleep(150);
+    hostSocket.off('user-connected', onDuplicateJoin);
+    record(
+      'Token-refresh reconnect rejoins room without duplicate user-connected',
+      duplicateJoinBroadcasts === 0,
+      `duplicateJoinBroadcasts=${duplicateJoinBroadcasts}`
+    );
+
+    let hostMsgCount = 0;
+    let guestMsgCount = 0;
+    const onHostRecv = (m) => {
+      if (m.message === 'After refresh from guest') hostMsgCount += 1;
+    };
+    const onGuestRecv = (m) => {
+      if (m.message === 'After refresh from host') guestMsgCount += 1;
+    };
+    hostSocket.on('receive-message', onHostRecv);
+    rejoinedGuest.on('receive-message', onGuestRecv);
+
+    rejoinedGuest.emit('send-message', {
+      meetingId,
+      message: 'After refresh from guest',
+      senderName: guestUser.displayName,
+    });
+    hostSocket.emit('send-message', {
+      meetingId,
+      message: 'After refresh from host',
+      senderName: hostUser.displayName,
+    });
+    await sleep(200);
+    hostSocket.off('receive-message', onHostRecv);
+    rejoinedGuest.off('receive-message', onGuestRecv);
+    record(
+      'Bidirectional messaging after token-refresh reconnect (1 broadcast each)',
+      hostMsgCount === 1 && guestMsgCount === 1,
+      `hostMsgCount=${hostMsgCount}, guestMsgCount=${guestMsgCount}`
+    );
+
     console.log(`\nALL ${results.length} SMOKE TEST STEPS PASSED.`);
   } finally {
     for (const s of socketsToClose) {

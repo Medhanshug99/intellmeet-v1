@@ -63,15 +63,17 @@ const registerMeetingSockets = (io) => {
   io.on('connection', (socket) => {
     console.log(`User connected to socket: ${socket.id}`);
 
-    socket.on('join-meeting', ({ meetingId, userId, name }) => {
+    socket.on('join-meeting', ({ meetingId, userId, name, rejoin = false }) => {
       const resolvedUserId = socket.userId || userId || `guest_${socket.id}`;
       socket.join(meetingId);
       socket.currentMeetingId = meetingId;
       socket.currentUserId = resolvedUserId;
       socket.currentUserName = name;
-      console.log(`User ${resolvedUserId} (${name}) joined meeting ${meetingId}`);
+      console.log(`User ${resolvedUserId} (${name}) ${rejoin ? 'rejoined' : 'joined'} meeting ${meetingId}`);
 
-      socket.to(meetingId).emit('user-connected', { userId: resolvedUserId, socketId: socket.id, name });
+      if (!rejoin) {
+        socket.to(meetingId).emit('user-connected', { userId: resolvedUserId, socketId: socket.id, name });
+      }
     });
 
     socket.on('host-joined', async ({ meetingId }, ack) => {

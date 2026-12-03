@@ -125,6 +125,9 @@ export default function MeetingRoom() {
     return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
   };
 
+  const isAdmittedRef = useRef(isHost);
+  const hasLivekitInitRef = useRef(false);
+
   const prevTokenRef = useRef(accessToken);
   useEffect(() => {
     if (prevTokenRef.current === accessToken) return;
@@ -133,25 +136,32 @@ export default function MeetingRoom() {
     const sock = socketRef.current;
     if (!sock) return;
 
+    // Update auth in place so the next natural reconnect uses the refreshed token without dropping the live room.
     sock.auth = accessToken ? { token: accessToken } : {};
-    if (sock.connected) {
-      sock.disconnect().connect();
-    }
   }, [accessToken]);
 
   useEffect(() => {
     if (!hasJoined) return;
 
+    isAdmittedRef.current = isHost;
+    hasLivekitInitRef.current = false;
+
     const currentToken = useAuthStore.getState().accessToken;
-    socketRef.current = io(SOCKET_URL, {
+    const sock = io(SOCKET_URL, {
       ...(currentToken ? { auth: { token: currentToken } } : {}),
     });
+    socketRef.current = sock;
 
     const initConnection = async () => {
       try {
-        const res = await api.get(`/meetings/${meetingId}/token`);
-        setLivekitToken(res.data.data.token);
-        socketRef.current.emit('join-meeting', { meetingId, userId: user?.id, name: userName || 'Guest' });
+        if (!hasLivekitInitRef.current) {
+          const res = await api.get(`/meetings/${meetingId}/token`);
+          setLivekitToken(res.data.data.token);
+          hasLivekitInitRef.current = true;
+          sock.emit('join-meeting', { meetingId, userId: user?.id, name: userName || 'Guest', rejoin: false });
+        } else {
+          sock.emit('join-meeting', { meetingId, userId: user?.id, name: userName || 'Guest', rejoin: true });
+        }
       } catch (err) {
         console.error("Failed to get LiveKit token", err);
         const msg = err.response?.status === 403
@@ -161,40 +171,45 @@ export default function MeetingRoom() {
       }
     };
 
-    socketRef.current.on('socket-error', (payload) => {
+    sock.on('connect', () => {
+      if (isAdmittedRef.current) {
+        initConnection();
+        if (isHost) {
+          sock.emit('host-joined', { meetingId });
+        }
+      } else {
+        setIsWaitingForApproval(true);
+        sock.emit('request-join', { meetingId, userId: user?.id, name: userName || 'Guest' });
+      }
+    });
+
+    sock.on('socket-error', (payload) => {
       showRoomToast(payload?.message || 'You do not have permission to perform this action.', 'error');
     });
 
-    if (isHost) {
-      initConnection();
-      socketRef.current.emit('host-joined', { meetingId });
-    } else {
-      setIsWaitingForApproval(true);
-      socketRef.current.emit('request-join', { meetingId, userId: user?.id, name: userName || 'Guest' });
-    }
-
-    socketRef.current.on('join-approved', () => {
+    sock.on('join-approved', () => {
+      isAdmittedRef.current = true;
       setIsWaitingForApproval(false);
       showRoomToast('Host approved your request to join!', 'success');
       initConnection();
     });
 
-    socketRef.current.on('join-rejected', () => {
+    sock.on('join-rejected', () => {
       showRoomToast('Host declined your request to join.', 'error', 5000);
       setTimeout(() => navigate('/dashboard'), 3000);
     });
 
-    socketRef.current.on('waiting-list-update', (list) => {
+    sock.on('waiting-list-update', (list) => {
       setWaitingParticipants(list);
     });
 
-    socketRef.current.on('receive-message', data => setChatMessages(prev => [...prev, data]));
+    sock.on('receive-message', data => setChatMessages(prev => [...prev, data]));
 
-    socketRef.current.on('receive-transcript', data => {
+    sock.on('receive-transcript', data => {
       setMeetingTranscript(prev => [...prev, data]);
     });
 
-    socketRef.current.on('mute-all', () => {
+    sock.on('mute-all', () => {
       setIsMuted(true);
       showRoomToast('The host has muted everyone.', 'info');
     });
