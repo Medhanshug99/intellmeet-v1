@@ -225,6 +225,13 @@ if (process.env.REDIS_URL) {
 }
 
 const NO_REDIS_MAX_ATTEMPTS = 3;
+const MIN_TRANSCRIPT_WORDS = 50;
+const EMPTY_TRANSCRIPT_REASON = 'No transcript captured. Turn on captions and speak, or add notes.';
+
+function countWords(text) {
+  if (!text || typeof text !== 'string') return 0;
+  return text.trim().split(/\s+/).filter(Boolean).length;
+}
 
 async function runSummaryWithoutRedis(meeting, transcript) {
   const meetingId = meeting._id;
@@ -341,6 +348,25 @@ const processMeetingAI = async (meetingId, transcript, userId) => {
     status: 'COMPLETED',
     endedAt: new Date(),
   }, { new: true });
+
+  if (countWords(transcript) < MIN_TRANSCRIPT_WORDS) {
+    await AiSummary.findOneAndUpdate(
+      { meetingId },
+      {
+        meetingId,
+        status: 'FAILED',
+        failureReason: EMPTY_TRANSCRIPT_REASON,
+        transcript: transcript || '',
+        attempts: 0,
+      },
+      { upsert: true, new: true }
+    );
+    emitSummaryStatus(meetingId, {
+      status: 'FAILED',
+      failureReason: EMPTY_TRANSCRIPT_REASON,
+    });
+    return { meeting: updatedMeeting, message: EMPTY_TRANSCRIPT_REASON };
+  }
 
   await AiSummary.findOneAndUpdate(
     { meetingId },
