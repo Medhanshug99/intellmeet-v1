@@ -5,9 +5,19 @@ const Task = require('../models/Task');
 const User = require('../models/User');
 const { AppError } = require('../middlewares/error.middleware');
 
+const extractId = (val) => (val && val._id ? val._id.toString() : String(val));
+
 const isMember = (workspace, userId) => {
   const id = userId.toString();
-  return workspace.memberIds.some((m) => m.userId.toString() === id);
+  return (
+    extractId(workspace.ownerId) === id ||
+    workspace.memberIds.some((m) => extractId(m.userId) === id)
+  );
+};
+
+const isAdmin = async (userId) => {
+  const user = await User.findById(userId).select('role').lean();
+  return Boolean(user && user.role === 'ADMIN');
 };
 
 const createWorkspace = async (workspaceData, userId) => {
@@ -37,7 +47,7 @@ const getWorkspaceById = async (workspaceId, userId) => {
     throw new AppError('Workspace not found', 404);
   }
 
-  if (!isMember(workspace, userId)) {
+  if (!isMember(workspace, userId) && !(await isAdmin(userId))) {
     throw new AppError('Not authorized to access this workspace', 403);
   }
 
@@ -70,7 +80,7 @@ const inviteUserToWorkspace = async (workspaceId, userIdToInvite, requestUserId)
 const getAnalyticsForWorkspace = async (workspaceId, userId) => {
   const workspace = await Workspace.findById(workspaceId);
 
-  if (!workspace || !isMember(workspace, userId)) {
+  if (!workspace || (!isMember(workspace, userId) && !(await isAdmin(userId)))) {
     throw new AppError('Not authorized', 403);
   }
 

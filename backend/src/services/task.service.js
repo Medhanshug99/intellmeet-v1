@@ -2,9 +2,16 @@ const Task = require('../models/Task');
 const Workspace = require('../models/Workspace');
 const { AppError } = require('../middlewares/error.middleware');
 
+const User = require('../models/User');
+
 const isWorkspaceMember = (workspace, userId) => {
   const id = userId.toString();
-  return workspace.memberIds.some((m) => m.userId.toString() === id);
+  return workspace.ownerId.toString() === id || workspace.memberIds.some((m) => m.userId.toString() === id);
+};
+
+const isAdmin = async (userId) => {
+  const user = await User.findById(userId).select('role').lean();
+  return Boolean(user && user.role === 'ADMIN');
 };
 
 const createTask = async (taskData, userId) => {
@@ -62,7 +69,7 @@ const updateTask = async (taskId, updateData, userId) => {
 
   const workspace = await Workspace.findById(task.workspaceId);
 
-  if (!workspace || !isWorkspaceMember(workspace, userId)) {
+  if (!workspace || (!isWorkspaceMember(workspace, userId) && !(await isAdmin(userId)))) {
     throw new AppError('Unauthorized to update this task', 403);
   }
 
@@ -89,7 +96,7 @@ const deleteTask = async (taskId, userId) => {
 
   const workspace = await Workspace.findById(task.workspaceId);
 
-  if (!workspace || !isWorkspaceMember(workspace, userId)) {
+  if (!workspace || (!isWorkspaceMember(workspace, userId) && !(await isAdmin(userId)))) {
     throw new AppError('Unauthorized to delete this task', 403);
   }
 
