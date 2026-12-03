@@ -130,7 +130,7 @@ async function run() {
     const connectClient = (token) =>
       new Promise((resolve, reject) => {
         const client = ioClient(baseUrl, {
-          auth: { token },
+          ...(token ? { auth: { token } } : {}),
           transports: ['websocket'],
           forceNew: true,
           reconnection: false,
@@ -148,8 +148,8 @@ async function run() {
       });
 
     const hostSocket = await connectClient(hostTokens.accessToken);
-    const guestSocket = await connectClient(guestTokens.accessToken);
-    record('Connect host & guest socket clients', hostSocket.connected && guestSocket.connected);
+    const guestSocket = await connectClient(null);
+    record('Connect host (with token) & guest (without token) socket clients', hostSocket.connected && guestSocket.connected);
 
     // 5. Host join-meeting
     hostSocket.emit('join-meeting', {
@@ -173,6 +173,18 @@ async function run() {
     });
     const waitingList = await waitingPromise;
     record('Guest request-join', waitingList.length === 1, `waitingList length=${waitingList.length}`);
+
+    // 6b. Guest attempting host-only approve-participant or mute-all must be refused
+    const guestApproveAck = await new Promise((resolve) => {
+      guestSocket.emit('approve-participant', { meetingId, socketId: guestSocket.id }, resolve);
+    });
+    const guestMuteAck = await new Promise((resolve) => {
+      guestSocket.emit('mute-all', { meetingId }, resolve);
+    });
+    record(
+      'Guest host-only actions refused (approve-participant & mute-all)',
+      guestApproveAck.ok === false && guestMuteAck.ok === false
+    );
 
     // 7. Host approve-participant -> Guest receives join-approved & waiting room emptied
     const approvedPromise = waitForEvent(guestSocket, 'join-approved');
@@ -247,7 +259,7 @@ async function run() {
     );
 
     // Also verify waitingRooms cleanup on disconnect runs exactly once
-    const waitingGuest = await connectClient(guestTokens.accessToken);
+    const waitingGuest = await connectClient(null);
     const waitingListAdded = waitForEvent(
       hostSocket,
       'waiting-list-update',
@@ -278,7 +290,7 @@ async function run() {
     );
 
     // 10. Reconnect guest and confirm rejoin works
-    const rejoinedGuest = await connectClient(guestTokens.accessToken);
+    const rejoinedGuest = await connectClient(null);
     const rejoinNotice = waitForEvent(
       hostSocket,
       'user-connected',
