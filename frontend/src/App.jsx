@@ -8,6 +8,7 @@ const LandingPage = React.lazy(() => import('./pages/LandingPage'));
 const Login = React.lazy(() => import('./pages/Login'));
 const Dashboard = React.lazy(() => import('./pages/Dashboard'));
 const MeetingRoom = React.lazy(() => import('./pages/MeetingRoom'));
+const MeetingSummary = React.lazy(() => import('./pages/MeetingSummary'));
 const ProjectBoard = React.lazy(() => import('./pages/ProjectBoard'));
 const Pricing = React.lazy(() => import('./pages/Pricing'));
 const Analytics = React.lazy(() => import('./pages/Analytics'));
@@ -50,6 +51,14 @@ function App() {
                 element={
                   <ProtectedRoute>
                     <MeetingRoom />
+                  </ProtectedRoute>
+                } 
+              />
+              <Route 
+                path="/meetings/:id/summary" 
+                element={
+                  <ProtectedRoute>
+                    <MeetingSummary />
                   </ProtectedRoute>
                 } 
               />

@@ -99,6 +99,14 @@ export default function MeetingRoom() {
     fetchMeetingById(meetingId);
   }, [meetingId, fetchMeetingById]);
 
+  useEffect(() => {
+    const statusUpper = (currentMeeting?.status || '').toUpperCase();
+    const currentId = currentMeeting?.id || currentMeeting?._id;
+    if (currentId && String(currentId) === String(meetingId) && (statusUpper === 'COMPLETED' || statusUpper === 'ENDED')) {
+      navigate(`/meetings/${meetingId}/summary`, { replace: true });
+    }
+  }, [currentMeeting, meetingId, navigate]);
+
   const [meetingTimer, setMeetingTimer] = useState(0);
 
   useEffect(() => {

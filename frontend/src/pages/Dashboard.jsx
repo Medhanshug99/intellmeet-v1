@@ -704,12 +704,14 @@ END:VCALENDAR`;
                 ) : (
                   <div className="divide-y divide-border">
                     {meetings.slice(0, 10).map(m => {
-                      const isLive = m.status === 'In Progress';
-                      const isDone = m.status === 'Completed';
+                      const statusUpper = (m.status || '').toUpperCase();
+                      const isLive = statusUpper === 'LIVE' || statusUpper === 'IN PROGRESS';
+                      const isDone = statusUpper === 'COMPLETED' || statusUpper === 'ENDED';
+                      const meetingId = m.id || m._id;
                       return (
                         <div
-                          key={m.id}
-                          onClick={() => navigate(`/meeting/${m.id}`)}
+                          key={meetingId}
+                          onClick={() => navigate(isDone ? `/meetings/${meetingId}/summary` : `/meeting/${meetingId}`)}
                           className="flex items-center justify-between px-5 py-4 hover:bg-muted/30 cursor-pointer transition-colors group"
                         >
                           <div className="flex items-center gap-4">
