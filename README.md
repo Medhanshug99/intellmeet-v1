@@ -179,6 +179,15 @@ Performance targets from the original specification:
 
 ---
 
+## Auth Design
+
+- **Token Storage**: Access tokens are short-lived (15m) JWTs kept in client memory. Refresh tokens (7d) are issued in `httpOnly`, `sameSite=lax`, `path=/api/v1/auth` cookies (`secure: true` in production) with `jti` and `familyId` claims. MongoDB stores only SHA-256 hashes in the `RefreshToken` collection (`userId`, `jti`, `familyId`, `tokenHash`, `expiresAt` with TTL index, `revokedAt`, `replacedByJti`, `userAgent`, `ip`) — never raw tokens. Redis remains optional.
+- **Atomic Rotation**: `POST /api/v1/auth/refresh` atomically claims and revokes the presented token via `findOneAndUpdate` (`revokedAt: null`), records `replacedByJti`, and issues a new token in the same `familyId` so concurrent requests cannot both rotate the same token.
+- **Reuse Detection & Grace Window**: Presenting a revoked token outside a **10-second grace window** (or on an already-revoked family) revokes the entire `familyId`, clears the cookie, logs a security event (without token values), and returns `401`. Within the 10-second grace window after rotation, if the replacement token is still active, a legitimate double request from the frontend receives a fresh access token without revoking the session.
+- **Logout & OTP Hashing**: `POST /api/v1/auth/logout` revokes the current token family; `POST /api/v1/auth/logout-all` revokes all active families for the user. OTP codes are stored as HMAC-SHA256 digests, verified with `crypto.timingSafeEqual`, and deleted upon successful verification.
+
+---
+
 ## Deployment
 
 The backend requires persistent WebSocket connections, so serverless hosting (Vercel, Netlify Functions) does not work for it.
