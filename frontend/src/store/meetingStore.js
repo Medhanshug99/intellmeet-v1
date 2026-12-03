@@ -5,6 +5,7 @@ export const useMeetingStore = create((set) => ({
   meetings: [],
   currentMeeting: null,
   isLoading: false,
+  error: null,
 
   fetchMeetings: async (workspaceId) => {
     try {
@@ -47,12 +48,15 @@ export const useMeetingStore = create((set) => ({
 
   processMeetingAI: async (meetingId, transcript) => {
     try {
-      set({ isLoading: true });
+      set({ isLoading: true, error: null });
       const res = await api.post(`/meetings/${meetingId}/process-ai`, { transcript });
-      set({ currentMeeting: res.data.data.meeting, isLoading: false });
+      set({ currentMeeting: res.data.data.meeting, isLoading: false, error: null });
       return res.data.data;
     } catch (err) {
-      set({ isLoading: false });
+      const msg = err.response?.status === 403
+        ? (err.response?.data?.message || 'Only the meeting host or an admin can run AI analysis.')
+        : (err.response?.data?.message || 'Failed to process AI');
+      set({ isLoading: false, error: msg });
       console.error('Failed to process AI', err);
       return null;
     }

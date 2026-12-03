@@ -41,7 +41,7 @@ function RoomToast({ message, type = 'info', onDismiss }) {
 
 export default function MeetingRoom() {
   const { id: meetingId } = useParams();
-  const { user } = useAuthStore();
+  const { user, accessToken } = useAuthStore();
   const { currentMeeting, fetchMeetingById, processMeetingAI, isLoading: isProcessingAI } = useMeetingStore();
   const navigate = useNavigate();
 
@@ -125,10 +125,27 @@ export default function MeetingRoom() {
     return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
   };
 
+  const prevTokenRef = useRef(accessToken);
+  useEffect(() => {
+    if (prevTokenRef.current === accessToken) return;
+    prevTokenRef.current = accessToken;
+
+    const sock = socketRef.current;
+    if (!sock) return;
+
+    sock.auth = accessToken ? { token: accessToken } : {};
+    if (sock.connected) {
+      sock.disconnect().connect();
+    }
+  }, [accessToken]);
+
   useEffect(() => {
     if (!hasJoined) return;
 
-    socketRef.current = io(SOCKET_URL);
+    const currentToken = useAuthStore.getState().accessToken;
+    socketRef.current = io(SOCKET_URL, {
+      ...(currentToken ? { auth: { token: currentToken } } : {}),
+    });
 
     const initConnection = async () => {
       try {
@@ -137,9 +154,16 @@ export default function MeetingRoom() {
         socketRef.current.emit('join-meeting', { meetingId, userId: user?.id, name: userName || 'Guest' });
       } catch (err) {
         console.error("Failed to get LiveKit token", err);
-        showRoomToast("Failed to join meeting", "error");
+        const msg = err.response?.status === 403
+          ? (err.response?.data?.message || 'You do not have permission to join this meeting.')
+          : 'Failed to join meeting';
+        showRoomToast(msg, 'error');
       }
     };
+
+    socketRef.current.on('socket-error', (payload) => {
+      showRoomToast(payload?.message || 'You do not have permission to perform this action.', 'error');
+    });
 
     if (isHost) {
       initConnection();
@@ -253,6 +277,9 @@ export default function MeetingRoom() {
     if (result) {
       showRoomToast('Summary is being generated', 'info', 1500);
       setTimeout(() => navigate(`/meetings/${meetingId}/summary`), 1500);
+    } else {
+      const storeErr = useMeetingStore.getState().error;
+      if (storeErr) showRoomToast(storeErr, 'error');
     }
   };
 
@@ -262,7 +289,10 @@ export default function MeetingRoom() {
       await fetchMeetingById(meetingId);
       showRoomToast('Summary published successfully', 'info');
     } catch (err) {
-      showRoomToast('Failed to publish summary', 'error');
+      const msg = err.response?.status === 403
+        ? (err.response?.data?.message || 'Only the meeting host or an admin can publish the summary.')
+        : 'Failed to publish summary';
+      showRoomToast(msg, 'error');
     }
   };
 

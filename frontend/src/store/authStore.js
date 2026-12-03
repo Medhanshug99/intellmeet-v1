@@ -21,6 +21,7 @@ api.interceptors.response.use(
         const { accessToken } = res.data.data;
         api.defaults.headers.common['Authorization'] = `Bearer ${accessToken}`;
         originalRequest.headers['Authorization'] = `Bearer ${accessToken}`;
+        useAuthStore.setState({ accessToken });
         return api(originalRequest);
       } catch (refreshError) {
         useAuthStore.getState().logout();
@@ -33,6 +34,7 @@ api.interceptors.response.use(
 
 export const useAuthStore = create((set, get) => ({
   user: null,
+  accessToken: null,
   isAuthenticated: false,
   isLoading: true,
   isSignupOtpSent: false,
@@ -46,10 +48,10 @@ export const useAuthStore = create((set, get) => ({
       const { accessToken, user } = res.data.data;
       
       api.defaults.headers.common['Authorization'] = `Bearer ${accessToken}`;
-      set({ user, isAuthenticated: true, isLoading: false });
+      set({ user, accessToken, isAuthenticated: true, isLoading: false });
     } catch (err) {
       delete api.defaults.headers.common['Authorization'];
-      set({ user: null, isAuthenticated: false, isLoading: false });
+      set({ user: null, accessToken: null, isAuthenticated: false, isLoading: false });
     }
   },
 
@@ -75,7 +77,7 @@ export const useAuthStore = create((set, get) => ({
       const { accessToken, user } = res.data.data;
       
       api.defaults.headers.common['Authorization'] = `Bearer ${accessToken}`;
-      set({ user, isAuthenticated: true, isLoading: false, isSignupOtpSent: false, emailInFlow: '' });
+      set({ user, accessToken, isAuthenticated: true, isLoading: false, isSignupOtpSent: false, emailInFlow: '' });
       return { success: true };
     } catch (err) {
       set({ isLoading: false });
@@ -102,7 +104,7 @@ export const useAuthStore = create((set, get) => ({
       const { accessToken, user } = res.data.data;
 
       api.defaults.headers.common['Authorization'] = `Bearer ${accessToken}`;
-      set({ user, isAuthenticated: true, isLoading: false, isLoginOtpSent: false, emailInFlow: '' });
+      set({ user, accessToken, isAuthenticated: true, isLoading: false, isLoginOtpSent: false, emailInFlow: '' });
       return { success: true };
     } catch (err) {
       set({ isLoading: false });
@@ -130,7 +132,7 @@ export const useAuthStore = create((set, get) => ({
       const { accessToken, user } = res.data.data;
 
       api.defaults.headers.common['Authorization'] = `Bearer ${accessToken}`;
-      set({ user, isAuthenticated: true, isLoading: false, emailInFlow: '' });
+      set({ user, accessToken, isAuthenticated: true, isLoading: false, emailInFlow: '' });
       return { success: true };
     } catch (err) {
       set({ isLoading: false });
@@ -144,7 +146,7 @@ export const useAuthStore = create((set, get) => ({
     try {
       set({ isLoading: true });
       delete api.defaults.headers.common['Authorization'];
-      set({ user: null, isAuthenticated: false });
+      set({ user: null, accessToken: null, isAuthenticated: false });
       await api.post('/auth/logout');
     } catch (err) {
       console.error('Logout failed', err);
@@ -159,7 +161,7 @@ export const useAuthStore = create((set, get) => ({
       await api.delete('/users/me');
       await api.post('/auth/logout');
       delete api.defaults.headers.common['Authorization'];
-      set({ user: null, isAuthenticated: false, isLoading: false });
+      set({ user: null, accessToken: null, isAuthenticated: false, isLoading: false });
       return { success: true };
     } catch (err) {
       console.error('Delete account failed', err);
