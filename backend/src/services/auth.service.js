@@ -228,6 +228,29 @@ const refreshAccessToken = async (refreshToken, meta = {}) => {
   return { accessToken, newRefreshToken, user };
 };
 
+const revokeSessionFamilyByToken = async (refreshToken) => {
+  if (!refreshToken) return;
+  try {
+    const decoded = jwt.verify(refreshToken, getRefreshSecret());
+    if (decoded && decoded.familyId) {
+      await RefreshToken.updateMany(
+        { familyId: decoded.familyId, revokedAt: null },
+        { $set: { revokedAt: new Date() } }
+      );
+    }
+  } catch (_) {
+    // Ignore invalid/expired token on logout; cookie will still be cleared.
+  }
+};
+
+const revokeAllUserTokens = async (userId) => {
+  if (!userId) return;
+  await RefreshToken.updateMany(
+    { userId, revokedAt: null },
+    { $set: { revokedAt: new Date() } }
+  );
+};
+
 module.exports = {
   registerUser,
   loginUser,
@@ -236,6 +259,8 @@ module.exports = {
   issueSessionTokens,
   hashToken,
   refreshAccessToken,
+  revokeSessionFamilyByToken,
+  revokeAllUserTokens,
   getAccessSecret,
   getRefreshSecret,
 };

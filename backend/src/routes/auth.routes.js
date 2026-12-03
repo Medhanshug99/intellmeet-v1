@@ -79,5 +79,6 @@ router.post('/resend-otp', otpLimiter, sendOtpValidation, validate, authControll
 router.post('/refresh', authController.refresh);
 router.get('/me', protect, authController.me);
 router.post('/logout', authController.logout);
+router.post('/logout-all', protect, authController.logoutAll);
 
 module.exports = router;

@@ -135,6 +135,8 @@ const me = async (req, res, next) => {
 
 const logout = async (req, res, next) => {
   try {
+    const refreshToken = req.cookies?.refreshToken;
+    await authService.revokeSessionFamilyByToken(refreshToken);
     res.clearCookie('refreshToken', getRefreshCookieOptions());
     return sendSuccess(res, 200, 'Logged out successfully');
   } catch (error) {
@@ -142,4 +144,14 @@ const logout = async (req, res, next) => {
   }
 };
 
-module.exports = { register, login, checkEmail, sendOtp, verifyOtp, resendOtp, refresh, me, logout };
+const logoutAll = async (req, res, next) => {
+  try {
+    await authService.revokeAllUserTokens(req.user._id);
+    res.clearCookie('refreshToken', getRefreshCookieOptions());
+    return sendSuccess(res, 200, 'Logged out from all sessions successfully');
+  } catch (error) {
+    next(error);
+  }
+};
+
+module.exports = { register, login, checkEmail, sendOtp, verifyOtp, resendOtp, refresh, me, logout, logoutAll };
