@@ -19,13 +19,13 @@ export function FloatingReactions() {
           const newReaction = { id, emoji, x: Math.random() * 60 - 30 }; 
           
           setReactions(prev => [...prev, newReaction]);
+
+          setTimeout(() => {
+            setReactions(prev => prev.filter(r => r.id !== id));
+          }, 3000);
         } catch (e) {
           console.error('Failed to parse reaction payload:', e);
         }
-
-        setTimeout(() => {
-          setReactions(prev => prev.filter(r => r.id !== id));
-        }, 3000);
       }
     };
 
