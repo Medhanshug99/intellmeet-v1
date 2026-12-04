@@ -1,5 +1,7 @@
 # IntellMeet AI
 
+[![CI](https://github.com/Medhanshug99/intellmeet-v1/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Medhanshug99/intellmeet-v1/actions/workflows/ci.yml)
+
 **Live Demo:** [https://intellmeet-v2-nu.vercel.app](https://intellmeet-v2-nu.vercel.app)
 
 ## What is IntellMeet AI?
@@ -220,6 +222,27 @@ IntellMeet uses a 4-tier access model combining **global roles** (`User.role`), 
 | `POST / GET /api/v1/tasks` | `requireAuth`, `requireWorkspaceMember(...)` | Workspace member or `ADMIN` |
 | `PATCH / DELETE /api/v1/tasks/:id` | `requireAuth`, `requireTaskWorkspaceMember('id')` | Workspace member or `ADMIN` |
 | `POST /api/v1/payments/create-order`, `POST /verify` | `requireAuth` | Authenticated user |
+
+---
+
+## Testing
+
+Backend tests run with Node's built-in test runner (`node --test`) and `mongodb-memory-server` — no Atlas database, Redis, LiveKit, or Groq API key is required.
+
+```bash
+cd backend
+npm test        # Unit & integration tests (auth, RBAC, chunker, error classification, empty-transcript guard)
+npm run test:smoke  # Socket.IO room admission, host-only enforcement, disconnect cleanup, and rejoin
+npm run lint    # ESLint check
+```
+
+Frontend checks:
+
+```bash
+cd frontend
+npm run lint
+npm run build
+```
 
 ---
 
