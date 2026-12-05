@@ -7,7 +7,7 @@
     "start": "node server.js",
     "dev": "nodemon server.js",
     "lint": "eslint src/**/*.js",
-    "test": "node --test \"test/**/*.test.js\"",
+    "test": "node scripts/run-tests.js",
     "test:smoke": "node scripts/socket-smoke.js"
   },
   "keywords": [
